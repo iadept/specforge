@@ -1,0 +1,17 @@
+{
+  "name": "specforge",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "packageManager": "pnpm@12.11.2",
+  "scripts": {
+    "dev": "pnpm -r --parallel --filter @specforge/api --filter @specforge/web dev",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "db:generate": "pnpm --filter @specforge/api db:generate",
+    "db:migrate": "pnpm --filter @specforge/api db:migrate",
+    "db:reset": "pnpm --filter @specforge/api db:reset",
+    "version:set": "node scripts/set-version.mjs"
+  }
+}

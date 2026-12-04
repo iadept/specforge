@@ -1,0 +1,384 @@
+import {
+  type ChangesetDetailDto,
+  type ChangesetDto,
+  type FeatureSyncResultDto,
+  type MergeConflictDto,
+  type MergeResultDto,
+  type UpdateChangesetBody,
+  type UserSummaryDto,
+} from '@specforge/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { lazy, Suspense, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router';
+import { api, RequestError } from '../api';
+import { StatusPill } from '../components/Badges';
+import { FeatureDiff } from '../components/FeatureDiff';
+import { FeatureHistory } from '../components/FeatureHistory';
+import { AlertIcon, MergeIcon, SyncIcon } from '../components/Icons';
+import { Markdown } from '../components/Markdown';
+import type { EditorMode, MarkdownEditorHandle } from '../components/MarkdownEditor';
+import { formatDate } from '../format';
+import { featureKey, featuresKey, isOpenFeature, useDocRef, useFeature, useSpace } from '../space';
+
+const MarkdownEditor = lazy(() => import('../components/MarkdownEditor'));
+
+const TABS = ['description', 'info', 'changes', 'history'] as const;
+const TAB_LABELS = { description: 'Description', info: 'Info', changes: 'Changes', history: 'History' } as const;
+
+export function FeaturePage() {
+  const ref = useDocRef();
+  const feature = useFeature(ref.spaceId, ref.featureId);
+  const space = useSpace(ref.spaceId);
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [params, setParams] = useSearchParams();
+  const tabParam = params.get('tab');
+  const tab = TABS.find((t) => t === tabParam) ?? 'description';
+
+  // Владельцем фичи может стать любой активный пользователь.
+  const users = useQuery({ queryKey: ['users'], queryFn: () => api.get<UserSummaryDto[]>('/users') });
+
+  const update = useMutation({
+    mutationFn: (body: UpdateChangesetBody) => api.patch<ChangesetDto>(`/spaces/${ref.spaceId}/changesets/${ref.featureId}`, body),
+    onSuccess: (data) => {
+      queryClient.setQueryData<ChangesetDetailDto>(featureKey(ref.spaceId, ref.featureId!), (old) => old && { ...old, ...data });
+      queryClient.invalidateQueries({ queryKey: featuresKey(ref.spaceId) });
+    },
+  });
+
+  const merge = useMutation({
+    mutationFn: () => api.post<MergeResultDto>(`/spaces/${ref.spaceId}/changesets/${ref.featureId}/merge`),
+    onMutate: (): void => rebase.reset(),
+    onSuccess: () => {
+      // Слияние меняет и фичу, и дерево main.
+      queryClient.invalidateQueries({ queryKey: featuresKey(ref.spaceId) });
+      queryClient.invalidateQueries({ queryKey: ['space', ref.spaceId, 'main'] });
+      queryClient.invalidateQueries({ queryKey: ['space', ref.spaceId, 'sync'] });
+    },
+  });
+  const rebase = useMutation({
+    mutationFn: () => api.post<ChangesetDto>(`/spaces/${ref.spaceId}/changesets/${ref.featureId}/rebase`),
+    onMutate: (): void => merge.reset(),
+    onSuccess: () => {
+      // Меняются база фичи, её дерево, правки и дифф.
+      queryClient.invalidateQueries({ queryKey: featuresKey(ref.spaceId) });
+      queryClient.invalidateQueries({ queryKey: ['space', ref.spaceId, ref.featureId] });
+    },
+  });
+  const conflictsOf = (error: Error | null) =>
+    error instanceof RequestError && error.code === 'merge_conflict' ? (error.body as { conflicts: MergeConflictDto[] }).conflicts : null;
+  const mergeConflicts = conflictsOf(merge.error);
+  const rebaseConflicts = conflictsOf(rebase.error);
+
+  // Выгрузка черновика в ветку фичи в git проекта.
+  const sync = useMutation({
+    mutationFn: () => api.post<FeatureSyncResultDto>(`/spaces/${ref.spaceId}/changesets/${ref.featureId}/sync`),
+    onMutate: (): void => deleteBranch.reset(),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: featuresKey(ref.spaceId) }),
+  });
+
+  // Ветка фичи в git больше не нужна; черновик остаётся.
+  const deleteBranch = useMutation({
+    mutationFn: () => api.delete(`/spaces/${ref.spaceId}/changesets/${ref.featureId}/branch`),
+    onSuccess: () => {
+      sync.reset();
+      queryClient.invalidateQueries({ queryKey: featuresKey(ref.spaceId) });
+    },
+  });
+
+  const remove = useMutation({
+    mutationFn: () => api.delete(`/spaces/${ref.spaceId}/changesets/${ref.featureId}`),
+    onSuccess: () => {
+      queryClient.removeQueries({ queryKey: featureKey(ref.spaceId, ref.featureId!) });
+      queryClient.invalidateQueries({ queryKey: featuresKey(ref.spaceId) });
+      navigate(`/spaces/${ref.spaceId}/features`);
+    },
+  });
+
+  if (feature.isPending) return <p>Loading…</p>;
+  if (feature.error) return <p className="error">{feature.error.message}</p>;
+  const f = feature.data;
+  // Ролей нет: статусом, владельцем, удалением и слиянием распоряжается любой пользователь.
+  const canEditDetails = f.status !== 'done';
+  const canDelete = f.status === 'draft';
+  const canMerge = isOpenFeature(f);
+  const canRebase = isOpenFeature(f);
+  const defaultBranch = space.data?.defaultBranch ?? 'main';
+  const confirmMerge = () => {
+    const git = f.gitBranch
+      ? `Main will be pushed to ${defaultBranch} in git and the branch ${f.gitBranch} deleted.`
+      : 'Sync the project to push them to git.';
+    if (window.confirm(`Merge “${f.title}” into main? Its ${f.changeCount} change(s) will be applied to main. ${git}`)) {
+      merge.mutate();
+    }
+  };
+  const confirmDeleteBranch = () => {
+    if (window.confirm(`Delete the branch ${f.gitBranch} in git? The feature and its changes stay; Sync creates the branch again.`)) {
+      deleteBranch.mutate();
+    }
+  };
+  const owners = users.data ?? [];
+  const confirmDelete = () => {
+    if (window.confirm(`Delete “${f.title}”? Its ${f.changeCount} change(s) will be lost. Main isn’t affected.`)) remove.mutate();
+  };
+
+  return (
+    <div className="panel-page feature-page">
+      <header className="panel-header">
+        <div className="panel-title">
+          <h1>{f.title}</h1>
+          <StatusPill status={f.status} />
+        </div>
+        <span className="spacer" />
+        {/* Статус меняется только по порядку: Draft → In progress → Done (Done ставит слияние в main). */}
+        {f.status === 'draft' && (
+          <button onClick={() => update.mutate({ status: 'in_progress' })} disabled={update.isPending}>
+            In progress
+          </button>
+        )}
+        {f.status === 'in_progress' && (
+          <button onClick={confirmMerge} disabled={merge.isPending}>
+            <MergeIcon />
+            {merge.isPending ? 'Merging…' : 'Done'}
+          </button>
+        )}
+        {canMerge && (
+          <button className="secondary" onClick={() => sync.mutate()} disabled={sync.isPending}>
+            <SyncIcon />
+            {sync.isPending ? 'Syncing…' : 'Sync'}
+          </button>
+        )}
+        {canDelete && (
+          <button className="danger-ghost" onClick={confirmDelete} disabled={remove.isPending}>
+            Delete
+          </button>
+        )}
+      </header>
+      {remove.error && <p className="error">{remove.error.message}</p>}
+      {sync.error && <p className="error">{sync.error.message}</p>}
+      {sync.data && !deleteBranch.isSuccess && (
+        <p className="muted">
+          {sync.data.pushed
+            ? `Pushed ${sync.data.pushed} file(s) to `
+            : 'Nothing to push: '}
+          <code>{sync.data.branch}</code>
+          {sync.data.pushed ? '.' : ' already matches the draft.'}
+        </p>
+      )}
+      {isOpenFeature(f) && f.mainChanges > 0 && (
+        <div className="notice">
+          <AlertIcon />
+          <p>
+            <strong>
+              {f.mainChanges} document{f.mainChanges === 1 ? '' : 's'} changed in main
+            </strong>{' '}
+            since this feature started. Update the feature to work on top of them.
+          </p>
+          {canRebase && (
+            <button className="secondary" onClick={() => rebase.mutate()} disabled={rebase.isPending}>
+              <SyncIcon />
+              {rebase.isPending ? 'Updating…' : 'Update from main'}
+            </button>
+          )}
+        </div>
+      )}
+      {rebase.isSuccess && <p className="muted">Updated from main.</p>}
+      {merge.data && <MergeResult result={merge.data} defaultBranch={defaultBranch} />}
+      {merge.error && !mergeConflicts && <p className="error">{merge.error.message}</p>}
+      {rebase.error && !rebaseConflicts && <p className="error">{rebase.error.message}</p>}
+      {(mergeConflicts ?? rebaseConflicts) && (
+        <div className="card merge-conflicts">
+          <h2>{mergeConflicts ? 'Can’t merge' : 'Can’t update from main'}: conflicts with main</h2>
+          <p className="muted">Nothing was changed. Resolve these in the feature or in main, then try again.</p>
+          <ul>
+            {(mergeConflicts ?? rebaseConflicts)!.map((c) => (
+              <li key={c.file}>
+                <code>{c.file}</code> — {c.reason}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <nav className="nav-tabs" aria-label="Feature">
+        {TABS.map((t) => (
+          <button
+            key={t}
+            className={`nav-tab ${tab === t ? 'active' : ''}`}
+            aria-pressed={tab === t}
+            onClick={() => setParams(t === 'description' ? {} : { tab: t }, { replace: true })}
+          >
+            {TAB_LABELS[t]}
+            {t === 'changes' && <span className="count">{f.changeCount}</span>}
+          </button>
+        ))}
+      </nav>
+
+      {tab === 'history' ? (
+        <FeatureHistory docRef={ref} />
+      ) : tab === 'changes' ? (
+        <FeatureDiff docRef={ref} />
+      ) : tab === 'info' ? (
+      <div className="card">
+        <table>
+          <tbody>
+            <tr>
+              <th>Owner</th>
+              <td>
+                {canEditDetails ? (
+                  <select value={f.authorId ?? ''} disabled={update.isPending} onChange={(e) => update.mutate({ authorId: e.target.value })}>
+                    {/* Текущего автора могли заблокировать. */}
+                    {!owners.some((u) => u.id === f.authorId) && (
+                      <option value={f.authorId ?? ''} disabled>
+                        {f.authorName ?? 'Unknown'}
+                      </option>
+                    )}
+                    {owners.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name} · {u.email}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  (f.authorName ?? <span className="muted">Unknown</span>)
+                )}
+              </td>
+            </tr>
+            <tr>
+              <th>Created</th>
+              <td>{formatDate(f.createdAt)}</td>
+            </tr>
+            <tr>
+              <th>Updated</th>
+              <td>{formatDate(f.updatedAt)}</td>
+            </tr>
+            <tr>
+              <th>Git status</th>
+              <td>
+                {f.gitBranch ? (
+                  <span className="cell-with-actions">
+                    <code>{f.gitBranch}</code>
+                    <button className="danger-ghost small" onClick={confirmDeleteBranch} disabled={deleteBranch.isPending}>
+                      {deleteBranch.isPending ? 'Deleting branch…' : 'Delete branch'}
+                    </button>
+                  </span>
+                ) : (
+                  <span className="muted">
+                    {deleteBranch.isSuccess ? 'Branch deleted in git. ' : 'Not pushed to git yet. '}Use Sync to create a branch.
+                  </span>
+                )}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        {update.error && <p className="error">{update.error.message}</p>}
+        {deleteBranch.error && <p className="error">{deleteBranch.error.message}</p>}
+      </div>
+      ) : (
+      <FeatureDescription
+        description={f.description}
+        canEdit={canEditDetails}
+        saving={update.isPending}
+        onSave={(description) => update.mutateAsync({ description })}
+      />
+      )}
+    </div>
+  );
+}
+
+// Описание фичи в Markdown: просмотр и правка тем же редактором, что у документов.
+function FeatureDescription({
+  description,
+  canEdit,
+  saving,
+  onSave,
+}: {
+  description: string;
+  canEdit: boolean;
+  saving: boolean;
+  onSave: (description: string) => Promise<unknown>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(description);
+  const [mode, setMode] = useState<EditorMode>('visual');
+  const editor = useRef<MarkdownEditorHandle>(null);
+
+  const start = () => {
+    setText(description);
+    setEditing(true);
+  };
+  const switchMode = (next: EditorMode) => {
+    if (next === mode) return;
+    editor.current?.flush();
+    setMode(next);
+  };
+  const save = async () => {
+    await onSave((editor.current?.flush() ?? text).trim());
+    setEditing(false);
+  };
+
+  return (
+    <div>
+      <header className="card-header">
+        <span className="spacer" />
+        {editing ? (
+          <div className="actions">
+            <div className="tabs" role="tablist" aria-label="Editor mode">
+              {(['visual', 'source'] as const).map((m) => (
+                <button key={m} role="tab" aria-selected={mode === m} className={`tab ${mode === m ? 'active' : ''}`} onClick={() => switchMode(m)}>
+                  {m === 'visual' ? 'Visual' : 'Source'}
+                </button>
+              ))}
+            </div>
+            <button className="secondary small" onClick={() => setEditing(false)}>
+              Cancel
+            </button>
+            <button className="small" onClick={save} disabled={saving}>
+              Save
+            </button>
+          </div>
+        ) : (
+          canEdit && (
+            <button className="secondary small" onClick={start}>
+              Edit
+            </button>
+          )
+        )}
+      </header>
+      {editing ? (
+        <div className="feature-description editing">
+          <Suspense fallback={<p className="muted">Loading editor…</p>}>
+            <MarkdownEditor key={mode} ref={editor} mode={mode} value={text} onChange={setText} />
+          </Suspense>
+        </div>
+      ) : description ? (
+        <div className="feature-description">
+          <Markdown>{description}</Markdown>
+        </div>
+      ) : (
+        <p className="muted">No description yet{canEdit ? '. Describe what this feature changes and why.' : '.'}</p>
+      )}
+    </div>
+  );
+}
+
+// Итог Done: слияние в main и, если у фичи была ветка, шаг в git.
+function MergeResult({ result, defaultBranch }: { result: MergeResultDto; defaultBranch: string }) {
+  const { git } = result;
+  if (!git) return <p className="muted">Merged into main. Sync the project to push the changes to git.</p>;
+  if (git.error) return <p className="error">Merged into main, but the git step failed: {git.error} Sync the project to push the changes.</p>;
+  const pushed = git.sync?.pushed ?? 0;
+  return (
+    <p className="muted">
+      Merged into main, {pushed > 0 ? `pushed ${pushed} file(s) to ` : 'already in sync with '}
+      <code>{defaultBranch}</code>
+      {git.deletedBranch && (
+        <>
+          {' '}
+          and deleted <code>{git.deletedBranch}</code>
+        </>
+      )}
+      .
+    </p>
+  );
+}

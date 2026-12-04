@@ -1,0 +1,11 @@
+node_modules
+dist
+
+*.log
+repo/
+.env
+
+.mcp.json
+.DS_Store
+
+specforge.code-workspace

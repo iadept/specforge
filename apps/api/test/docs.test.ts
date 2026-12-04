@@ -1,0 +1,167 @@
+import type { DocDto, TreeNodeDto, VersionDetailDto, VersionDto } from '@specforge/shared';
+import { describe, expect, it } from 'vitest';
+import { client, createUser, login, setupApp } from './helpers.js';
+
+const ctx = setupApp();
+
+async function setup() {
+  await createUser(ctx.db, { email: 'admin@example.com', isAdmin: true });
+  await createUser(ctx.db, { email: 'owner@example.com' });
+  await createUser(ctx.db, { email: 'editor@example.com' });
+  await createUser(ctx.db, { email: 'stranger@example.com' });
+
+  const admin = client(ctx.app, await login(ctx.app, 'admin@example.com'));
+  const spaceId: string = (await admin.post('/api/spaces', { name: 'Payments', slug: 'payments' })).json().id;
+
+  const ownerApi = client(ctx.app, await login(ctx.app, 'owner@example.com'));
+  const base = `/api/spaces/${spaceId}`;
+  const create = async (payload: object) => {
+    const res = await ownerApi.post(`${base}/nodes`, payload);
+    expect(res.statusCode, res.body).toBe(201);
+    return res.json() as DocDto;
+  };
+  return {
+    base,
+    ownerApi,
+    create,
+    editorApi: client(ctx.app, await login(ctx.app, 'editor@example.com')),
+    strangerApi: client(ctx.app, await login(ctx.app, 'stranger@example.com')),
+  };
+}
+
+describe('document tree', () => {
+  it('creates folders and docs with paths and order', async () => {
+    const s = await setup();
+    const folder = await s.create({ parentId: null, kind: 'folder', name: 'Оплата' });
+    expect(folder).toMatchObject({ slug: 'oplata', path: 'oplata', kind: 'folder' });
+
+    const card = await s.create({ parentId: folder.id, kind: 'doc', name: 'Оплата картой', body: '# Картой' });
+    const sbp = await s.create({ parentId: folder.id, kind: 'doc', name: 'СБП' });
+    expect(card.path).toBe('oplata/oplata-kartoy');
+    expect(card.body).toBe('# Картой');
+    expect(sbp.sortKey > card.sortKey).toBe(true);
+
+    const tree = (await s.ownerApi.get(`${s.base}/tree`)).json() as TreeNodeDto[];
+    expect(tree.map((n) => n.path)).toEqual(['oplata', 'oplata/oplata-kartoy', 'oplata/sbp']);
+  });
+
+  it('keeps sibling slugs unique', async () => {
+    const s = await setup();
+    await s.create({ parentId: null, kind: 'doc', name: 'Guide' });
+    expect((await s.create({ parentId: null, kind: 'doc', name: 'Guide' })).slug).toBe('guide-2');
+    const explicit = await s.ownerApi.post(`${s.base}/nodes`, { parentId: null, kind: 'doc', name: 'X', slug: 'guide' });
+    expect(explicit.statusCode).toBe(409);
+  });
+
+  it('nests only into folders', async () => {
+    const s = await setup();
+    const doc = await s.create({ parentId: null, kind: 'doc', name: 'Doc' });
+    const res = await s.ownerApi.post(`${s.base}/nodes`, { parentId: doc.id, kind: 'doc', name: 'Child' });
+    expect(res.statusCode).toBe(400);
+  });
+});
+
+describe('editing', () => {
+  it('saves a new version and keeps history', async () => {
+    const s = await setup();
+    const doc = await s.create({ parentId: null, kind: 'doc', name: 'Guide', body: 'v1' });
+    const res = await s.ownerApi.patch(`${s.base}/nodes/${doc.id}`, { baseVersionId: doc.versionId, body: 'v2' });
+    expect(res.statusCode).toBe(200);
+    const saved = res.json() as DocDto;
+    expect(saved.body).toBe('v2');
+    expect(saved.versionId).not.toBe(doc.versionId);
+    expect(saved.authorName).toBe('owner');
+
+    const versions = (await s.ownerApi.get(`${s.base}/nodes/${doc.id}/versions`)).json() as VersionDto[];
+    expect(versions).toHaveLength(2);
+    const first = (await s.ownerApi.get(`${s.base}/nodes/${doc.id}/versions/${doc.versionId}`)).json() as VersionDetailDto;
+    expect(first.body).toBe('v1');
+  });
+
+  it('does not create a version when nothing changed', async () => {
+    const s = await setup();
+    const doc = await s.create({ parentId: null, kind: 'doc', name: 'Guide', body: 'v1' });
+    const saved = (await s.ownerApi.patch(`${s.base}/nodes/${doc.id}`, { baseVersionId: doc.versionId, body: 'v1' })).json();
+    expect(saved.versionId).toBe(doc.versionId);
+  });
+
+  it('rejects a save based on a stale version', async () => {
+    const s = await setup();
+    const doc = await s.create({ parentId: null, kind: 'doc', name: 'Guide', body: 'v1' });
+    await s.ownerApi.patch(`${s.base}/nodes/${doc.id}`, { baseVersionId: doc.versionId, body: 'mine' });
+    const stale = await s.ownerApi.patch(`${s.base}/nodes/${doc.id}`, { baseVersionId: doc.versionId, body: 'theirs' });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json().error).toBe('version_conflict');
+  });
+
+  it('renaming a folder moves the paths of its subtree', async () => {
+    const s = await setup();
+    const folder = await s.create({ parentId: null, kind: 'folder', name: 'Old' });
+    const inner = await s.create({ parentId: folder.id, kind: 'folder', name: 'Inner' });
+    await s.create({ parentId: inner.id, kind: 'doc', name: 'Leaf' });
+    await s.create({ parentId: null, kind: 'doc', name: 'Old2' });
+
+    const res = await s.ownerApi.patch(`${s.base}/nodes/${folder.id}`, { baseVersionId: folder.versionId, slug: 'new' });
+    expect(res.statusCode).toBe(200);
+    const tree = (await s.ownerApi.get(`${s.base}/tree`)).json() as TreeNodeDto[];
+    expect(tree.map((n) => n.path).sort()).toEqual(['new', 'new/inner', 'new/inner/leaf', 'old2']);
+  });
+
+  it('moves a node with its subtree into another folder', async () => {
+    const s = await setup();
+    const from = await s.create({ parentId: null, kind: 'folder', name: 'From' });
+    const to = await s.create({ parentId: null, kind: 'folder', name: 'To' });
+    const inner = await s.create({ parentId: from.id, kind: 'folder', name: 'Inner' });
+    await s.create({ parentId: inner.id, kind: 'doc', name: 'Leaf' });
+    await s.create({ parentId: to.id, kind: 'doc', name: 'Inner' });
+
+    // В целевой папке уже есть такое имя — 409; в себя и в документ переносить нельзя — 400.
+    const move = (n: DocDto, parentId: string | null) => s.ownerApi.patch(`${s.base}/nodes/${n.id}`, { baseVersionId: n.versionId, parentId });
+    expect((await move(inner, to.id)).statusCode).toBe(409);
+    expect((await move(from, inner.id)).statusCode).toBe(400);
+    const doc = await s.create({ parentId: null, kind: 'doc', name: 'Doc' });
+    expect((await move(inner, doc.id)).statusCode).toBe(400);
+
+    const res = await move(inner, null);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ parentId: null, path: 'inner' });
+    const tree = (await s.ownerApi.get(`${s.base}/tree`)).json() as TreeNodeDto[];
+    expect(tree.map((n) => n.path).sort()).toEqual(['doc', 'from', 'inner', 'inner/leaf', 'to', 'to/inner']);
+  });
+
+  it('deletes a folder with its subtree', async () => {
+    const s = await setup();
+    const folder = await s.create({ parentId: null, kind: 'folder', name: 'Folder' });
+    const leaf = await s.create({ parentId: folder.id, kind: 'doc', name: 'Leaf' });
+    await s.create({ parentId: null, kind: 'doc', name: 'Keep' });
+
+    expect((await s.ownerApi.delete(`${s.base}/nodes/${folder.id}`)).statusCode).toBe(204);
+    expect((await s.ownerApi.get(`${s.base}/tree`)).json().map((n: TreeNodeDto) => n.path)).toEqual(['keep']);
+    expect((await s.ownerApi.get(`${s.base}/nodes/${leaf.id}`)).statusCode).toBe(404);
+  });
+});
+
+describe('access', () => {
+  it('any user edits main; there are no project roles', async () => {
+    const s = await setup();
+    const doc = await s.create({ parentId: null, kind: 'doc', name: 'Guide' });
+    expect((await s.strangerApi.get(`${s.base}/tree`)).statusCode).toBe(200);
+    const edited = await s.strangerApi.patch(`${s.base}/nodes/${doc.id}`, { baseVersionId: doc.versionId, body: 'x' });
+    expect(edited.statusCode, edited.body).toBe(200);
+    expect((await s.editorApi.post(`${s.base}/nodes`, { parentId: null, kind: 'doc', name: 'X' })).statusCode).toBe(201);
+    expect((await s.editorApi.delete(`${s.base}/nodes/${doc.id}`)).statusCode).toBe(204);
+    expect((await s.strangerApi.get('/api/spaces/00000000-0000-4000-8000-000000000000/tree')).statusCode).toBe(404);
+  });
+
+  it('names a node by its file name, derived from any text', async () => {
+    const s = await setup();
+    const doc = await s.create({ parentId: null, kind: 'doc', name: 'Оплата по СБП' });
+    expect(doc).toMatchObject({ slug: 'oplata-po-sbp', path: 'oplata-po-sbp' });
+    expect(doc).not.toHaveProperty('title');
+    // То же имя ещё раз — суффикс; явно заданный занятый slug — ошибка.
+    expect((await s.create({ parentId: null, kind: 'doc', name: 'Оплата по СБП' })).slug).toBe('oplata-po-sbp-2');
+    expect((await s.ownerApi.post(`${s.base}/nodes`, { parentId: null, kind: 'doc', slug: 'oplata-po-sbp' })).json().error).toBe('slug_taken');
+    expect((await s.ownerApi.post(`${s.base}/nodes`, { parentId: null, kind: 'doc' })).statusCode).toBe(400);
+  });
+});
+

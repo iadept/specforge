@@ -1,0 +1,21 @@
+import type { MeDto } from '@specforge/shared';
+import { useQuery } from '@tanstack/react-query';
+import { api, RequestError } from './api';
+
+export const ME_KEY = ['me'];
+
+// null — пользователь не вошёл.
+export function useMe() {
+  return useQuery({
+    queryKey: ME_KEY,
+    queryFn: async () => {
+      try {
+        return await api.get<MeDto>('/me');
+      } catch (err) {
+        if (err instanceof RequestError && err.status === 401) return null;
+        throw err;
+      }
+    },
+    staleTime: Infinity,
+  });
+}
