@@ -31,6 +31,8 @@ export type DocsRepo = {
   compare(from: string, to: string): Promise<{ commits: number; diffs: CompareDiff[] }>;
   // Коммит поверх вершины ветки; ветки нет — создаётся. url — ссылка на коммит, если у хостинга она есть.
   commit(input: CommitInput): Promise<{ id: string; url: string | null }>;
+  // Создаёт ветку на коммите from; если ветка уже есть — ничего не делает.
+  createBranch(branch: string, from: string): Promise<void>;
   // Удаляет ветку; если её уже нет — ничего не делает.
   deleteBranch(branch: string): Promise<void>;
 };

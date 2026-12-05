@@ -172,14 +172,6 @@ export function DocTree({ docRef, canEdit }: { docRef: DocRef; canEdit: boolean 
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropTarget(undefined);
       }}
     >
-      <div className="sidebar-group-header">
-        <span>Documentation</span>
-        {canEdit && (
-          <span className="actions">
-            <AddButtons onAdd={(kind) => setAdding({ parentId: null, kind })} />
-          </span>
-        )}
-      </div>
       <div className="tree-tools">
         <input
           type="search"
@@ -197,6 +189,7 @@ export function DocTree({ docRef, canEdit }: { docRef: DocRef; canEdit: boolean 
         >
           <ChevronIcon />
         </button>
+        {canEdit && <AddButtons onAdd={(kind) => setAdding({ parentId: null, kind })} />}
       </div>
       {adding?.parentId === null && <NewNodeForm key={adding.kind} docRef={docRef} {...adding} onDone={close} />}
       {tree.isPending && <p className="muted">Loading…</p>}

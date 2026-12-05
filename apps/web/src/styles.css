@@ -1085,8 +1085,8 @@ button.nav-tab:hover:not(:disabled) {
 
 /* Обзор и настройки проекта */
 .panel-page {
-  max-width: 880px;
-  margin: 0 auto;
+  max-width: none;
+  margin: 0;
   padding: var(--space-6) var(--space-12) var(--space-12);
 }
 .panel-header {
@@ -1591,39 +1591,6 @@ input.mono {
   flex: 1;
   min-width: 0;
 }
-.project-view {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-6);
-}
-/* Overview: колонка 300px; Features занимает всё остальное */
-.project-overview {
-  flex: none;
-  width: 300px;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-.project-overview h2 {
-  margin: 0;
-}
-.project-overview .field-block {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-.project-overview dt {
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--ink-muted);
-}
-.project-overview dd {
-  margin: 0 0 var(--space-2);
-  font-size: 13px;
-  line-height: 20px;
-}
 .project-features {
   flex: 1;
   min-width: 0;
@@ -1976,12 +1943,6 @@ input.mono {
   overflow-wrap: anywhere;
 }
 
-/* Страница фичи занимает всю ширину рабочей области */
-.panel-page.feature-page {
-  max-width: none;
-  margin: 0;
-}
-
 /* Плавающую ручку блока («+» и перетаскивание) не показываем; команды блоков — в меню «/» */
 .visual-editor .milkdown-block-handle {
   display: none !important;
@@ -2004,9 +1965,6 @@ input.mono {
 }
 
 /* Шаблоны проекта: слева список, справа выбранный шаблон */
-.panel-page:has(.templates-layout) {
-  max-width: 1280px;
-}
 .templates-layout {
   display: grid;
   grid-template-columns: 240px minmax(0, 1fr);
@@ -2017,6 +1975,9 @@ input.mono {
   list-style: none;
   margin: 0;
   padding: 0;
+}
+.templates-list li:first-child {
+  margin-bottom: var(--space-2);
 }
 .templates-item {
   display: block;
@@ -2060,8 +2021,6 @@ input.mono {
   min-height: 320px;
 }
 .template-editor {
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
   overflow: hidden;
 }
 
@@ -2075,6 +2034,7 @@ input.mono {
 .tree-tools input {
   flex: 1;
   min-width: 0;
+  margin-right: var(--space-2);
 }
 .tree-expand-all .icon {
   transform: rotate(90deg);

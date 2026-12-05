@@ -55,11 +55,16 @@ export function assertOpen(cs: ChangesetRow) {
 
 // Снимок рабочего состояния main, от которого начинается фича. Коммита у него пока нет (git_sha = null).
 // Удаление черновика: его правки, созданные в нём версии и узлы, которых нет вне черновика.
-// main и базовый снимок не меняются. Удалить можно только черновик, который ещё не ушёл дальше draft.
+// main и базовый снимок не меняются. Фича в Done уже влита в main: её версии остаются в истории документов,
+// из них только убирается ссылка на фичу.
 export async function deleteChangeset(db: Db, spaceId: string, changesetId: string) {
   await db.transaction(async (tx) => {
     const cs = await loadChangeset(tx, spaceId, changesetId, true);
-    if (cs.status !== 'draft') throw conflict('not_draft', 'Only a feature in the Draft status can be deleted');
+    if (cs.status === 'done') {
+      await tx.update(nodeVersion).set({ changesetId: null }).where(eq(nodeVersion.changesetId, cs.id));
+      await tx.delete(changeset).where(eq(changeset.id, cs.id));
+      return;
+    }
     const created = await tx
       .select({ nodeId: changesetChange.nodeId })
       .from(changesetChange)

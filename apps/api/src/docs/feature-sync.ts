@@ -34,7 +34,7 @@ export async function syncFeature(db: Db, cs: ChangesetRow, repo: DocsRepo, auth
   }
 
   if (!actions.length) {
-    if (!cs.gitBranch && head) await db.update(changeset).set({ gitBranch: branch }).where(eq(changeset.id, cs.id));
+    if (head) await db.update(changeset).set({ gitBranch: branch, gitSyncedAt: new Date() }).where(eq(changeset.id, cs.id));
     return { branch, pushed: 0, commitSha: head, commitUrl: null };
   }
   const commit = await repo.commit({
@@ -45,7 +45,7 @@ export async function syncFeature(db: Db, cs: ChangesetRow, repo: DocsRepo, auth
     authorEmail: author.email,
     startFrom,
   });
-  if (cs.gitBranch !== branch) await db.update(changeset).set({ gitBranch: branch }).where(eq(changeset.id, cs.id));
+  await db.update(changeset).set({ gitBranch: branch, gitSyncedAt: new Date() }).where(eq(changeset.id, cs.id));
   return { branch, pushed: actions.length, commitSha: commit.id, commitUrl: commit.url };
 }
 
@@ -54,6 +54,36 @@ export function featureBranchName(cs: Pick<ChangesetRow, 'id' | 'title'>, defaul
   const slug = slugify(cs.title);
   if (!slug) return cs.id.slice(0, 8);
   return slug === defaultBranch ? `${slug}-${cs.id.slice(0, 8)}` : slug;
+}
+
+// Ветка новой фичи: от вершины ветки проекта по умолчанию, без коммитов. Нет коммитов в основной ветке — ветки нет,
+// её создаст первая выгрузка.
+export async function createFeatureBranch(db: Db, cs: ChangesetRow, repo: DocsRepo) {
+  const [s] = await db.select({ defaultBranch: space.defaultBranch }).from(space).where(eq(space.id, cs.spaceId));
+  const from = await repo.branchHead(s!.defaultBranch);
+  if (!from) return null;
+  const branch = featureBranchName(cs, s!.defaultBranch);
+  await repo.createBranch(branch, from);
+  await db.update(changeset).set({ gitBranch: branch, gitSyncedAt: new Date() }).where(eq(changeset.id, cs.id));
+  return branch;
+}
+
+// Фича переименована: ветка получает имя по новому названию (новая ветка на том же коммите, старая удаляется).
+// Нет ветки или имя не изменилось — ничего не делает. Возвращает новое имя ветки.
+export async function renameFeatureBranch(db: Db, cs: ChangesetRow, title: string, repo: DocsRepo) {
+  if (!cs.gitBranch) return null;
+  const [s] = await db.select({ defaultBranch: space.defaultBranch }).from(space).where(eq(space.id, cs.spaceId));
+  const branch = featureBranchName({ id: cs.id, title }, s!.defaultBranch);
+  if (branch === cs.gitBranch) return null;
+  const head = await repo.branchHead(cs.gitBranch);
+  // Ветку удалили в git: следующая выгрузка создаст её под новым именем.
+  if (head) {
+    if (await repo.branchHead(branch)) throw conflict('branch_exists', `Branch ${branch} already exists in git`);
+    await repo.createBranch(branch, head);
+    await repo.deleteBranch(cs.gitBranch);
+  }
+  await db.update(changeset).set({ gitBranch: head ? branch : null }).where(eq(changeset.id, cs.id));
+  return branch;
 }
 
 // Ветка фичи больше не нужна: удаляется в git и забывается фичей.

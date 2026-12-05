@@ -17,9 +17,10 @@ export type CreateChangesetBody = z.infer<typeof createChangesetBody>;
 // Статус, который можно выставить руками. done ставит только слияние в main.
 export const MANUAL_CHANGESET_STATUSES = ['draft', 'in_progress'] as const satisfies readonly ChangesetStatus[];
 
-// Смена статуса, владельца (автора) и описания фичи.
+// Смена названия, статуса, владельца (автора) и описания фичи.
 export const updateChangesetBody = z
   .object({
+    title: z.string().trim().min(1).max(200),
     status: z.enum(MANUAL_CHANGESET_STATUSES),
     description: z.string().max(100_000),
     authorId: z.string().uuid(),
@@ -38,6 +39,8 @@ export type ChangesetDto = {
   changeCount: number;
   // Ветка в репозитории документации; появляется при передаче в разработку.
   gitBranch: string | null;
+  // Ветка не создана; в черновике есть правки, которых нет в ветке; ветка совпадает с черновиком.
+  gitState: 'not_in_git' | 'changed' | 'synced';
   createdAt: string;
   updatedAt: string;
 };

@@ -34,18 +34,14 @@ export function ProjectTemplates({ spaceId }: { spaceId: string }) {
 
   return (
     <div className="templates-layout">
-      <aside className="card templates-list">
-        <header className="card-header">
-          <h2>Templates</h2>
-          <button className="secondary small" onClick={() => select('new')}>
-            <PlusIcon />
-            New
-          </button>
-        </header>
-        {templates.isPending && <p className="muted">Loading…</p>}
-        {templates.error && <p className="error">{templates.error.message}</p>}
-        {templates.data && !list.length && <p className="muted">No templates yet.</p>}
+      <aside className="templates-list">
         <ul>
+          <li>
+            <button className="secondary small" onClick={() => select('new')}>
+              <PlusIcon />
+              New
+            </button>
+          </li>
           {list.map((t) => (
             <li key={t.id}>
               <button className={`templates-item ${t.id === selected ? 'active' : ''}`} aria-pressed={t.id === selected} onClick={() => select(t.id)}>
@@ -54,8 +50,11 @@ export function ProjectTemplates({ spaceId }: { spaceId: string }) {
             </li>
           ))}
         </ul>
+        {templates.isPending && <p className="muted">Loading…</p>}
+        {templates.error && <p className="error">{templates.error.message}</p>}
+        {templates.data && !list.length && <p className="muted">No templates yet.</p>}
       </aside>
-      <section className="card templates-content">
+      <section className="templates-content">
         {selected === 'new' ? (
           <TemplateForm key="new" spaceId={spaceId} onSaved={(t) => select(t.id)} onDeleted={() => select(null)} />
         ) : current ? (

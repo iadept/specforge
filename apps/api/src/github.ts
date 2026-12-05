@@ -208,6 +208,13 @@ export function githubRepo(apiUrl: string, token: string, fullName: string): Doc
       return commitOnto(input, input.actions, head, head ?? input.startFrom ?? null);
     },
 
+    async createBranch(branch, from) {
+      if (await branchHead(branch)) return;
+      const r = await post('/git/refs', { ref: `refs/heads/${branch}`, sha: from });
+      // 422 — ветку успели создать.
+      if (r.status !== 201 && r.status !== 422) fail(r, `create branch ${branch}`);
+    },
+
     async deleteBranch(branch) {
       if (!(await branchHead(branch))) return;
       const r = await call(apiUrl, token, 'DELETE', `${repo}/git/refs/heads/${encodePath(branch)}`);

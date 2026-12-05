@@ -163,6 +163,11 @@ export function localRepo(dir: string): DocsRepo {
       }
     },
 
+    async createBranch(branch, from) {
+      if (await branchHead(branch)) return;
+      await git(dir, ['update-ref', `refs/heads/${branch}`, from, ZERO]);
+    },
+
     async deleteBranch(branch) {
       const head = await branchHead(branch);
       if (!head) return;

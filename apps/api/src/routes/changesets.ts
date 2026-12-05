@@ -17,7 +17,7 @@ import { requireSpace } from '../auth/guards.js';
 import type { Db } from '../db/index.js';
 import { changeset, changesetChange, changesetEvent, type space, user } from '../db/schema.js';
 import { featureDiff } from '../docs/diff.js';
-import { deleteFeatureBranch, syncFeature } from '../docs/feature-sync.js';
+import { createFeatureBranch, deleteFeatureBranch, renameFeatureBranch, syncFeature } from '../docs/feature-sync.js';
 import { cannotSync, projectRepo } from './sync.js';
 import { assertOpen, type ChangesetRow, deleteChangeset, featureState, loadChangeset, logEvent, snapshotMain, withPaths } from '../docs/feature.js';
 import { conflict, HttpError } from '../errors.js';
@@ -50,6 +50,7 @@ const toDto = (r: { changeset: ChangesetRow; authorName: string | null; changeCo
   authorName: r.authorName,
   changeCount: r.changeCount,
   gitBranch: r.changeset.gitBranch,
+  gitState: !r.changeset.gitBranch ? 'not_in_git' : !r.changeset.gitSyncedAt || r.changeset.updatedAt > r.changeset.gitSyncedAt ? 'changed' : 'synced',
   createdAt: r.changeset.createdAt.toISOString(),
   updatedAt: r.changeset.updatedAt.toISOString(),
 });
@@ -92,7 +93,7 @@ export const changesetRoutes: FastifyPluginAsync = async (app) => {
   // Новая фича начинается от текущего состояния main: его снимок становится базой черновика.
   app.post('/spaces/:id/changesets', async (request, reply) => {
     const { id } = spaceParams.parse(request.params);
-    await requireSpace(request, id);
+    const s = await requireSpace(request, id);
     const { title } = createChangesetBody.parse(request.body);
     const authorId = request.auth!.user.id;
     const changesetId = await app.db.transaction(async (tx) => {
@@ -104,6 +105,13 @@ export const changesetRoutes: FastifyPluginAsync = async (app) => {
       await logEvent(tx, { changesetId: created!.id, kind: 'created', actorId: authorId });
       return created!.id;
     });
+    // Ветка в git создаётся сразу; если git недоступен, фича остаётся без ветки, её создаст первая выгрузка.
+    try {
+      const repo = await projectRepo(app, s);
+      if (repo) await createFeatureBranch(app.db, await loadChangeset(app.db, id, changesetId), repo);
+    } catch (err) {
+      if (!(err instanceof HttpError)) throw err;
+    }
     return reply.status(201).send(await loadDto(app.db, id, changesetId));
   });
 
@@ -189,12 +197,20 @@ export const changesetRoutes: FastifyPluginAsync = async (app) => {
       if (!owner) throw new HttpError(400, 'invalid_owner', 'The owner must be an active user');
       ownerName = owner.name;
     }
+    if (body.title && body.title !== cs.title && cs.gitBranch) {
+      // Ветка переименовывается до смены названия: если git недоступен, фича не меняется.
+      const repo = await projectRepo(app, await requireSpace(request, id));
+      if (repo) await renameFeatureBranch(app.db, cs, body.title, repo);
+    }
     if (Object.values(body).some((v) => v !== undefined)) {
       const actorId = request.auth!.user.id;
       await app.db.transaction(async (tx) => {
+        const now = new Date();
+        // Название не входит в файлы ветки: переименование не делает синхронизированную фичу «изменённой».
+        const stillSynced = cs.gitBranch && cs.gitSyncedAt && cs.updatedAt <= cs.gitSyncedAt && Object.keys(body).every((k) => k === 'title');
         await tx
           .update(changeset)
-          .set({ ...body, updatedAt: new Date() })
+          .set({ ...body, updatedAt: now, ...(stillSynced ? { gitSyncedAt: now } : {}) })
           .where(eq(changeset.id, changesetId));
         // В историю — только то, что действительно поменялось.
         const log = (kind: FeatureEventKind, data?: { from?: string | null; to?: string | null }) =>

@@ -4,6 +4,7 @@ dist
 *.log
 repo/
 .env
+.claude
 
 .mcp.json
 .DS_Store

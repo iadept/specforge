@@ -284,6 +284,8 @@ export const changeset = pgTable(
     codeRepoUrl: text('code_repo_url'),
     gitBranch: text('git_branch'),
     headGitSha: text('head_git_sha'),
+    // Когда черновик последний раз выгружали в ветку фичи; правка после этого момента — «есть изменения».
+    gitSyncedAt: timestamp('git_synced_at', { withTimezone: true }),
     ticketUrl: text('ticket_url'),
     authorId: uuid('author_id').references(() => user.id),
     createdAt: createdAt(),

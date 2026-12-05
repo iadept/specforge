@@ -130,6 +130,13 @@ export function gitlabRepo(baseUrl: string, token: string, projectId: number): D
       return { id: r.body!.id, url: r.body!.web_url ?? null };
     },
 
+    async createBranch(branch, from) {
+      if (await branchHead(branch)) return;
+      const r = await call(baseUrl, token, 'POST', `${repo}/branches?branch=${encodeURIComponent(branch)}&ref=${encodeURIComponent(from)}`);
+      // 400 — ветку успели создать.
+      if (r.status !== 201 && r.status !== 400) fail(r, `create branch ${branch}`);
+    },
+
     async deleteBranch(branch) {
       if (!(await branchHead(branch))) return;
       const r = await call(baseUrl, token, 'DELETE', `${repo}/branches/${encodeURIComponent(branch)}`);

@@ -1,12 +1,10 @@
-import { type ChangesetDto, type ChangesetStatus, GIT_PROVIDER_LABELS, type SpaceDto, type SyncStatusDto } from '@specforge/shared';
-import { useQuery } from '@tanstack/react-query';
-import { Fragment, type FormEvent, type MouseEvent, useState } from 'react';
+import { type ChangesetDto, type ChangesetStatus } from '@specforge/shared';
+import { type FormEvent, type MouseEvent, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { api } from '../api';
 import { Avatar, StatusPill } from '../components/Badges';
 import { BranchIcon, PlusIcon, SyncIcon } from '../components/Icons';
 import { formatRelative } from '../format';
-import { REPO_LABELS, repoValue, SyncResult, syncFields, useProjectSync } from './ProjectEdit';
+import { SyncResult, useProjectSync } from './ProjectEdit';
 import { uiBase, useCreateFeature, useFeatures, useSpace } from '../space';
 
 type Tab = 'draft' | 'active' | 'completed';
@@ -70,8 +68,7 @@ export function FeaturesPage() {
       {sync.error && <p className="error">{sync.error.message}</p>}
       {sync.data && <SyncResult result={sync.data} />}
 
-      <div className="project-view">
-        <section className="project-features">
+      <section className="project-features">
       <header className="features-header">
         <div className="features-title">
           <h2>Features</h2>
@@ -118,51 +115,10 @@ export function FeaturesPage() {
           </table>
         </div>
       )}
-        </section>
-        {space.data && <Overview space={space.data} />}
-      </div>
+      </section>
 
       {creating && <NewFeatureDialog spaceId={spaceId} onClose={() => setCreating(false)} />}
     </main>
-  );
-}
-
-// Сводка по проекту: репозиторий и состояние синхронизации с git. Две группы полей в узкой колонке.
-function Overview({ space: s }: { space: SpaceDto }) {
-  const status = useQuery({ queryKey: ['space', s.slug, 'sync'], queryFn: () => api.get<SyncStatusDto>(`/spaces/${s.slug}/sync`) });
-  const repo = repoValue(s);
-  return (
-    <aside className="project-overview" aria-label="Overview">
-      <h2>Overview</h2>
-      <dl className="field-block">
-        <dt>Slug</dt>
-        <dd>
-          <code>{s.slug}</code>
-        </dd>
-        <dt>Git URL</dt>
-        <dd>{s.gitUrl ? <code>{s.gitUrl}</code> : <span className="muted">not set</span>}</dd>
-        <dt>Git integration</dt>
-        <dd>
-          {GIT_PROVIDER_LABELS[s.gitProvider]}
-          <br />
-          <span className="muted">{REPO_LABELS[s.gitProvider]}: </span>
-          {repo ? <code>{repo}</code> : <span className="muted">not set</span>}
-          <br />
-          <span className="muted">Branch: </span>
-          <code>{s.defaultBranch}</code>
-        </dd>
-      </dl>
-      {status.data?.configured && (
-        <dl className="field-block">
-          {syncFields(status.data).map((f) => (
-            <Fragment key={f.label}>
-              <dt>{f.label}</dt>
-              <dd>{f.value}</dd>
-            </Fragment>
-          ))}
-        </dl>
-      )}
-    </aside>
   );
 }
 

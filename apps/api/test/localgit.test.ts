@@ -176,6 +176,25 @@ describe('local git folder', () => {
     expect(git(bare, 'branch', '--list', 'refunds-api')).toBe('');
   });
 
+  it('renames the feature branch together with the feature', async () => {
+    const bare = join(root, repoName);
+    execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+    const s = await setup();
+    await s.ownerApi.post(`${s.base}/nodes`, { parentId: null, kind: 'doc', name: 'Intro', body: 'Hello' });
+    await s.sync();
+    const created = (await s.ownerApi.post(`${s.base}/changesets`, { title: 'Refunds API' })).json() as { id: string; gitBranch: string; gitState: string };
+    // Ветка создаётся вместе с фичей, ещё без выгрузки.
+    expect(created).toMatchObject({ gitBranch: 'refunds-api', gitState: 'synced' });
+    expect(git(bare, 'rev-parse', 'refunds-api')).toBe(git(bare, 'rev-parse', 'main'));
+    const url = `${s.base}/changesets/${created.id}`;
+
+    const res = await s.ownerApi.patch(url, { title: 'Payments API' });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ title: 'Payments API', gitBranch: 'payments-api', gitState: 'synced' });
+    expect(git(bare, 'branch', '--list', 'refunds-api')).toBe('');
+    expect(git(bare, 'rev-parse', 'payments-api')).toBe(git(bare, 'rev-parse', 'main'));
+  });
+
   it('deletes the feature branch on request, leaving the draft as is', async () => {
     const bare = join(root, repoName);
     execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
@@ -207,6 +226,26 @@ describe('local git folder', () => {
     expect(readFileSync(join(dir, 'notes.md'), 'utf8')).toBe('v2\n');
     expect(readFileSync(join(dir, 'README.md'), 'utf8')).toBe('uncommitted\n');
     expect(git(dir, 'status', '--porcelain')).toBe('M README.md');
+  });
+
+  it('keeps a nested document in its folder when it is edited in git after a feature was merged', async () => {
+    const dir = workRepo();
+    commitFiles(dir, { 'feature/index.md': '', 'feature/list.md': 'v1\n', 'root.md': 'r\n' });
+    const s = await setup();
+    await s.sync();
+    const list = (await s.tree()).find((t) => t.path === 'feature/list')!;
+    const url = `${s.base}/changesets/${(await s.ownerApi.post(`${s.base}/changesets`, { title: 'Files' })).json().id}`;
+    await s.ownerApi.patch(`${url}/nodes/${list.id}`, { baseVersionId: list.versionId, body: 'v2' });
+    await s.ownerApi.post(`${url}/sync`);
+    const done = await s.ownerApi.post(`${url}/merge`);
+    expect(done.statusCode, done.body).toBe(200);
+
+    commitFiles(dir, { 'feature/list.md': 'v3\n' });
+    const res = await s.sync();
+    expect(res.imported).toEqual(['feature/list.md']);
+    const tree = await s.tree();
+    expect(tree.map((t) => t.path).sort()).toEqual(['feature', 'feature/list', 'root']);
+    expect(tree.find((t) => t.path === 'feature/list')!.id).toBe(list.id);
   });
 
   it("refuses to overwrite uncommitted edits to a file it needs to write", async () => {

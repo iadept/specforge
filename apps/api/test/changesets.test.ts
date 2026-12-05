@@ -176,7 +176,7 @@ describe('features', () => {
     expect(await ctx.db.select().from(nodeVersion).where(eq(nodeVersion.changesetId, cs.id))).toEqual([]);
   });
 
-  it('lets any user delete only drafts', async () => {
+  it('lets any user delete a feature in any status', async () => {
     const s = await setup();
     const ownersDraft = (await s.ownerApi.post(`${s.base}/changesets`, { title: 'Owner' })).json() as ChangesetDto;
     const ownersUrl = `${s.base}/changesets/${ownersDraft.id}`;
@@ -185,11 +185,6 @@ describe('features', () => {
 
     const { cs, url } = await s.newFeature();
     await ctx.db.update(changeset).set({ status: 'in_progress' }).where(eq(changeset.id, cs.id));
-    const res = await s.ownerApi.delete(url);
-    expect(res.statusCode).toBe(409);
-    expect(res.json().error).toBe('not_draft');
-
-    await ctx.db.update(changeset).set({ status: 'draft' }).where(eq(changeset.id, cs.id));
     expect((await s.ownerApi.delete(url)).statusCode).toBe(204);
   });
 

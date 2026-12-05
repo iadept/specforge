@@ -17,6 +17,7 @@ import { FeatureHistory } from '../components/FeatureHistory';
 import { AlertIcon, MergeIcon, SyncIcon } from '../components/Icons';
 import { Markdown } from '../components/Markdown';
 import type { EditorMode, MarkdownEditorHandle } from '../components/MarkdownEditor';
+import { TemplatePicker } from '../components/TemplatePicker';
 import { formatDate } from '../format';
 import { featureKey, featuresKey, isOpenFeature, useDocRef, useFeature, useSpace } from '../space';
 
@@ -100,7 +101,6 @@ export function FeaturePage() {
   const f = feature.data;
   // Ролей нет: статусом, владельцем, удалением и слиянием распоряжается любой пользователь.
   const canEditDetails = f.status !== 'done';
-  const canDelete = f.status === 'draft';
   const canMerge = isOpenFeature(f);
   const canRebase = isOpenFeature(f);
   const defaultBranch = space.data?.defaultBranch ?? 'main';
@@ -118,8 +118,17 @@ export function FeaturePage() {
     }
   };
   const owners = users.data ?? [];
+  const rename = () => {
+    const title = window.prompt('Rename feature', f.title)?.trim();
+    if (title && title !== f.title) update.mutate({ title });
+  };
   const confirmDelete = () => {
-    if (window.confirm(`Delete “${f.title}”? Its ${f.changeCount} change(s) will be lost. Main isn’t affected.`)) remove.mutate();
+    const lost =
+      f.status === 'done'
+        ? 'The changes already merged stay in main.'
+        : `Its ${f.changeCount} change(s) will be lost. Main isn’t affected.`;
+    const git = f.gitBranch ? ` The branch ${f.gitBranch} in git is deleted too.` : '';
+    if (window.confirm(`Delete “${f.title}”? ${lost}${git}`)) remove.mutate();
   };
 
   return (
@@ -142,17 +151,21 @@ export function FeaturePage() {
             {merge.isPending ? 'Merging…' : 'Done'}
           </button>
         )}
-        {canMerge && (
+        {canMerge && f.gitState !== 'synced' && (
           <button className="secondary" onClick={() => sync.mutate()} disabled={sync.isPending}>
             <SyncIcon />
             {sync.isPending ? 'Syncing…' : 'Sync'}
+            <span className="muted">{f.gitState === 'changed' ? 'has changes' : 'not in git'}</span>
           </button>
         )}
-        {canDelete && (
-          <button className="danger-ghost" onClick={confirmDelete} disabled={remove.isPending}>
-            Delete
+        {canEditDetails && (
+          <button className="secondary" onClick={rename} disabled={update.isPending}>
+            Rename
           </button>
         )}
+        <button className="danger-ghost" onClick={confirmDelete} disabled={remove.isPending}>
+          Delete
+        </button>
       </header>
       {remove.error && <p className="error">{remove.error.message}</p>}
       {sync.error && <p className="error">{sync.error.message}</p>}
@@ -276,6 +289,7 @@ export function FeaturePage() {
       </div>
       ) : (
       <FeatureDescription
+        spaceId={ref.spaceId}
         description={f.description}
         canEdit={canEditDetails}
         saving={update.isPending}
@@ -288,11 +302,13 @@ export function FeaturePage() {
 
 // Описание фичи в Markdown: просмотр и правка тем же редактором, что у документов.
 function FeatureDescription({
+  spaceId,
   description,
   canEdit,
   saving,
   onSave,
 }: {
+  spaceId: string;
   description: string;
   canEdit: boolean;
   saving: boolean;
@@ -301,6 +317,7 @@ function FeatureDescription({
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(description);
   const [mode, setMode] = useState<EditorMode>('visual');
+  const [pickingTemplate, setPickingTemplate] = useState(false);
   const editor = useRef<MarkdownEditorHandle>(null);
 
   const start = () => {
@@ -348,7 +365,7 @@ function FeatureDescription({
       {editing ? (
         <div className="feature-description editing">
           <Suspense fallback={<p className="muted">Loading editor…</p>}>
-            <MarkdownEditor key={mode} ref={editor} mode={mode} value={text} onChange={setText} />
+            <MarkdownEditor key={mode} ref={editor} mode={mode} value={text} onChange={setText} onTemplate={() => setPickingTemplate(true)} />
           </Suspense>
         </div>
       ) : description ? (
@@ -357,6 +374,16 @@ function FeatureDescription({
         </div>
       ) : (
         <p className="muted">No description yet{canEdit ? '. Describe what this feature changes and why.' : '.'}</p>
+      )}
+      {pickingTemplate && (
+        <TemplatePicker
+          spaceId={spaceId}
+          onClose={() => setPickingTemplate(false)}
+          onPick={(template) => {
+            setPickingTemplate(false);
+            editor.current?.insertMarkdown(template.body);
+          }}
+        />
       )}
     </div>
   );
