@@ -144,7 +144,7 @@ function CreateSpaceDialog({ onClose }: { onClose: () => void }) {
         </label>
         <GitIntegrationFields value={integration} onChange={setIntegration} isAdmin={isAdmin} labelClass="field" />
         <label className="field">
-          Git URL
+          Docs repository URL
           <input className="mono" value={gitUrl} onChange={(e) => setGitUrl(e.target.value)} placeholder="Optional" />
         </label>
         {create.error && <p className="error">{create.error.message}</p>}

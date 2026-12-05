@@ -6,8 +6,10 @@ import { requireSpace } from '../auth/guards.js';
 import { blob, nodeVersion, user } from '../db/schema.js';
 import { type DocScope, readDoc } from '../docs/common.js';
 import { assertOpen, featureScope, loadChangeset } from '../docs/feature.js';
+import { syncFeature } from '../docs/feature-sync.js';
 import { mainScope } from '../docs/main.js';
-import { notFound } from '../errors.js';
+import { HttpError, notFound } from '../errors.js';
+import { projectRepo } from './sync.js';
 
 const spaceParams = z.object({ id: z.string().uuid() });
 const featureParams = spaceParams.extend({ changesetId: z.string().uuid() });
@@ -18,13 +20,15 @@ type Access = 'read' | 'edit';
 type ResolveScope = (request: FastifyRequest, access: Access) => Promise<DocScope>;
 
 // Маршруты дерева и документов под префиксом: main проекта или черновик фичи.
-function docRoutesAt(app: FastifyInstance, prefix: string, resolve: ResolveScope) {
+// afterChange вызывается после каждой правки дерева или документа.
+function docRoutesAt(app: FastifyInstance, prefix: string, resolve: ResolveScope, afterChange?: (request: FastifyRequest) => Promise<void>) {
   app.get(`${prefix}/tree`, async (request) => (await resolve(request, 'read')).tree());
 
   app.post(`${prefix}/nodes`, async (request, reply) => {
     const scope = await resolve(request, 'edit');
     const body = createNodeBody.parse(request.body);
     const nodeId = await scope.create(body, request.auth!.user.id);
+    await afterChange?.(request);
     return reply.status(201).send(await readDoc(app.db, scope, nodeId));
   });
 
@@ -38,12 +42,14 @@ function docRoutesAt(app: FastifyInstance, prefix: string, resolve: ResolveScope
     const { nodeId } = nodeParams.parse(request.params);
     const scope = await resolve(request, 'edit');
     await scope.update(nodeId, updateNodeBody.parse(request.body), request.auth!.user.id);
+    await afterChange?.(request);
     return readDoc(app.db, scope, nodeId);
   });
 
   app.delete(`${prefix}/nodes/:nodeId`, async (request, reply) => {
     const { nodeId } = nodeParams.parse(request.params);
     await (await resolve(request, 'edit')).remove(nodeId, request.auth!.user.id);
+    await afterChange?.(request);
     return reply.status(204).send();
   });
 
@@ -101,5 +107,23 @@ export const docRoutes: FastifyPluginAsync = async (app) => {
     const cs = await loadChangeset(app.db, id, changesetId);
     if (access === 'edit') assertOpen(cs);
     return featureScope(app.db, cs);
+  }, async (request) => {
+    // «Auto sync feature after changes»: правка сразу уходит в ветку фичи. Сбой git не отменяет сохранённую правку:
+    // фича остаётся «has changes», её можно выгрузить кнопкой Sync.
+    const { id, changesetId } = featureParams.parse(request.params);
+    const s = await requireSpace(request, id);
+    if (!s.autoSyncFeatures) return;
+    try {
+      const repo = await projectRepo(app, s);
+      if (!repo) return;
+      const { id: authorId, name, email } = request.auth!.user;
+      const cs = await loadChangeset(app.db, id, changesetId);
+      // В ветке есть коммит мимо Specforge: автовыгрузка его перезаписала бы, фича остаётся «has changes» до ручного Sync.
+      const head = cs.gitBranch && cs.headGitSha ? await repo.branchHead(cs.gitBranch) : null;
+      if (head && head !== cs.headGitSha) return;
+      await syncFeature(app.db, cs, repo, { id: authorId, name, email });
+    } catch (err) {
+      if (!(err instanceof HttpError)) request.log.warn({ err }, 'auto sync of the feature failed');
+    }
   });
 };

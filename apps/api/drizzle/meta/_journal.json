@@ -15,6 +15,34 @@
       "when": 1796502507703,
       "tag": "0001_black_satana",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796504143908,
+      "tag": "0002_nebulous_mattie_franklin",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796504290880,
+      "tag": "0003_past_molten_man",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796505634522,
+      "tag": "0004_bent_zaladane",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796505795227,
+      "tag": "0005_legal_moonstone",
+      "breakpoints": true
     }
   ]
 }

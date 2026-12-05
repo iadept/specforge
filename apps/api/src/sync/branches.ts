@@ -68,7 +68,8 @@ async function importBranch(db: Db, spaceId: string, repo: DocsRepo, base: strin
 }
 
 // Правки ветки относительно ветки по умолчанию → черновик фичи.
-async function fillDraft(repo: DocsRepo, scope: DocScope, base: string, head: string, authorId: string) {
+// Возвращает, сколько файлов затронуто.
+export async function fillDraft(repo: DocsRepo, scope: DocScope, base: string, head: string, authorId: string) {
   const { diffs } = await repo.compare(base, head);
   const depth = (f: FileNode) => f.path.split('/').length;
 
@@ -119,4 +120,5 @@ async function fillDraft(repo: DocsRepo, scope: DocScope, base: string, head: st
     const found = (await scope.tree()).find((n) => n.path === target.path);
     if (found) await scope.remove(found.id, authorId);
   }
+  return changed.length + removed.length;
 }

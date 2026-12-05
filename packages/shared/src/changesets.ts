@@ -41,6 +41,8 @@ export type ChangesetDto = {
   gitBranch: string | null;
   // Ветка не создана; в черновике есть правки, которых нет в ветке; ветка совпадает с черновиком.
   gitState: 'not_in_git' | 'changed' | 'synced';
+  // В ветке есть коммит, которого нет в черновике (добавлен в git мимо Specforge): Sync перезапишет его.
+  branchAhead: boolean;
   createdAt: string;
   updatedAt: string;
 };

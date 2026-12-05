@@ -116,6 +116,8 @@ export const updateSpaceBody = z
     localRepoPath: localRepoPath.nullable(),
     gitUrl: z.string().trim().min(1).nullable(),
     defaultBranch: z.string().trim().min(1),
+    autoSyncFeatures: z.boolean(),
+    featureCommitMessage: z.string().trim().min(1).max(500),
   })
   .partial();
 export type UpdateSpaceBody = z.infer<typeof updateSpaceBody>;
@@ -143,6 +145,8 @@ export const spaceDto = z.object({
   localRepoPath: z.string().nullable(),
   gitUrl: z.string().nullable(),
   defaultBranch: z.string(),
+  autoSyncFeatures: z.boolean(),
+  featureCommitMessage: z.string(),
 });
 export type SpaceDto = z.infer<typeof spaceDto>;
 
@@ -204,6 +208,8 @@ export type FeatureSyncResultDto = {
   branch: string;
   // Сколько файлов записано коммитом; 0 — ветка уже совпадает с черновиком.
   pushed: number;
+  // Сколько файлов взято из коммитов ветки в черновик.
+  pulled: number;
   commitSha: string | null;
   commitUrl: string | null;
 };

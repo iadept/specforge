@@ -1,26 +1,18 @@
-import {
-  DEFAULT_GIT_HOSTS,
-  GIT_PROVIDER_LABELS,
-  type GitProvider,
-  type SpaceDto,
-  type SyncResultDto,
-  type SyncStatusDto,
-} from '@specforge/shared';
+import { DEFAULT_GIT_HOSTS, type SpaceDto, type SyncResultDto, type SyncStatusDto } from '@specforge/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, type ReactNode, useState } from 'react';
+import { type FormEvent, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { api } from '../api';
 import { useMe } from '../auth';
 import { GitIntegrationFields, integrationBody, integrationOf } from '../components/GitIntegrationFields';
-import { GitTokenCard, GitTokenField, gitTokenKey, useGitToken } from '../components/GitTokenCard';
-import { formatRelative } from '../format';
+import { GitTokenField, gitTokenKey, useGitToken } from '../components/GitTokenCard';
 import { ProjectTemplates } from '../components/ProjectTemplates';
 import { featuresKey, useSpace } from '../space';
 
 const TABS = ['info', 'git', 'templates'] as const;
-const TAB_LABELS = { info: 'Info', git: 'Git', templates: 'Templates' } as const;
+const TAB_LABELS = { info: 'Info', git: 'Git settings', templates: 'Templates' } as const;
 
-// Настройки проекта: вкладки Info (название и репозиторий), Git (токен и синхронизация) и Templates.
+// Настройки проекта: вкладки Info (название, репозиторий, интеграция и токен), Git settings (выгрузка фич в git) и Templates.
 export function ProjectEditPage() {
   const { id } = useParams<{ id: string }>();
   const space = useSpace(id!);
@@ -37,7 +29,7 @@ export function ProjectEditPage() {
   return (
     <main className="panel-page">
       <header className="panel-header">
-        <h1>Edit project</h1>
+        <h1>Edit project: {s.name}</h1>
         <span className="spacer" />
       </header>
 
@@ -55,10 +47,7 @@ export function ProjectEditPage() {
       </nav>
 
       {tab === 'git' ? (
-        <>
-          <GitTokenCard space={s} />
-          <GitSync space={s} />
-        </>
+        <FeatureGitSettings space={s} />
       ) : tab === 'templates' ? (
         <ProjectTemplates spaceId={s.slug} />
       ) : (
@@ -67,14 +56,6 @@ export function ProjectEditPage() {
     </main>
   );
 }
-
-// Как называется поле с репозиторием у каждого хостинга.
-export const REPO_LABELS: Record<GitProvider, string> = { gitlab: 'GitLab project ID', github: 'GitHub repository', local: 'Folder on the server' };
-
-const MISSING_REPO: Record<GitProvider, string> = { gitlab: 'GitLab project ID', github: 'GitHub repository', local: 'server folder' };
-
-export const repoValue = (s: SpaceDto) =>
-  s.gitProvider === 'gitlab' ? s.gitlabProjectId?.toString() : s.gitProvider === 'github' ? s.githubRepo : s.localRepoPath;
 
 function ProjectForm({ space, onDone }: { space: SpaceDto; onDone: () => void }) {
   const queryClient = useQueryClient();
@@ -122,18 +103,14 @@ function ProjectForm({ space, onDone }: { space: SpaceDto; onDone: () => void })
   };
 
   return (
-    <div className="card">
-      <h2>Project</h2>
-      <p className="muted">
-        Slug: <code>{space.slug}</code> (can’t be changed)
-      </p>
+    <div>
       <form className="stack" onSubmit={submit}>
         <label>
           Name
           <input value={name} onChange={(e) => setName(e.target.value)} required />
         </label>
         <label>
-          Docs repository Git URL
+          Docs repository URL
           <input value={gitUrl} onChange={(e) => setGitUrl(e.target.value)} />
         </label>
         <GitIntegrationFields value={integration} onChange={setIntegration} isAdmin={isAdmin} editing />
@@ -165,40 +142,42 @@ function ProjectForm({ space, onDone }: { space: SpaceDto; onDone: () => void })
   );
 }
 
-// Поля состояния синхронизации: последняя синхронизация, новое в git, что уйдёт в git.
-export function syncFields(st: SyncStatusDto): { label: string; value: ReactNode }[] {
-  return [
-    {
-      label: 'Last sync',
-      value: st.lastSyncedSha ? (
-        <>
-          <code>{st.lastSyncedSha.slice(0, 8)}</code> <span className="muted">· {formatRelative(st.lastSyncedAt!)}</span>
-        </>
-      ) : (
-        <span className="muted">never</span>
-      ),
+// Как фичи уходят в git: сообщение коммитов и выгрузка сразу после правки. Сохраняется отдельно от формы проекта.
+function FeatureGitSettings({ space }: { space: SpaceDto }) {
+  const queryClient = useQueryClient();
+  const [commitMessage, setCommitMessage] = useState(space.featureCommitMessage);
+  const [autoSync, setAutoSync] = useState(space.autoSyncFeatures);
+  const dirty = commitMessage !== space.featureCommitMessage || autoSync !== space.autoSyncFeatures;
+  const save = useMutation({
+    mutationFn: () => api.patch<SpaceDto>(`/spaces/${space.slug}`, { featureCommitMessage: commitMessage, autoSyncFeatures: autoSync }),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(['space', space.slug], updated);
+      queryClient.invalidateQueries({ queryKey: ['spaces'] });
     },
-    {
-      label: 'New in git',
-      value: st.incomingError ? (
-        <span className="error">{st.incomingError}</span>
-      ) : st.incomingCommits === null ? (
-        <span className="muted">{st.connected && !st.lastSyncedSha ? 'everything (first sync)' : 'unknown'}</span>
-      ) : st.incomingCommits ? (
-        `${st.incomingCommits} commit${st.incomingCommits === 1 ? '' : 's'}`
-      ) : (
-        <span className="muted">up to date</span>
-      ),
-    },
-    {
-      label: 'To push',
-      value: st.pendingChanges ? (
-        `${st.pendingChanges} document${st.pendingChanges === 1 ? '' : 's'} changed in main`
-      ) : (
-        <span className="muted">none</span>
-      ),
-    },
-  ];
+  });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    save.mutate();
+  };
+  return (
+    <form className="stack" onSubmit={submit}>
+      <label>
+        Feature commit message
+        <input value={commitMessage} onChange={(e) => setCommitMessage(e.target.value)} required />
+        <span className="hint">
+          <code>$name</code> is replaced with the feature name.
+        </span>
+      </label>
+      <label className="inline">
+        <input type="checkbox" checked={autoSync} onChange={(e) => setAutoSync(e.target.checked)} /> Auto sync feature after changes
+      </label>
+      {save.error && <p className="error">{save.error.message}</p>}
+      {save.isSuccess && !dirty && <p className="muted">Saved.</p>}
+      <div className="actions">
+        <button disabled={save.isPending || !dirty || !commitMessage.trim()}>Save</button>
+      </div>
+    </form>
+  );
 }
 
 // Синхронизация проекта: новые коммиты ветки по умолчанию → main, затем правки main → один коммит в ветку.
@@ -218,7 +197,10 @@ export function useProjectSync(slug: string | undefined) {
   });
   // Кнопка Sync имеет смысл, только когда репозиторий указан и к нему есть доступ.
   const canSync = Boolean(status.data?.configured && status.data.connected);
-  return { status, sync, canSync };
+  // Ни разу не синхронизирован — «not in git»; есть правки main или новые коммиты — «has changes»; иначе кнопка не нужна.
+  const st = status.data;
+  const gitState = !canSync || !st ? null : !st.lastSyncedSha ? 'not in git' : st.pendingChanges || st.incomingCommits ? 'has changes' : null;
+  return { status, sync, canSync, gitState };
 }
 
 export function SyncResult({ result }: { result: SyncResultDto }) {
@@ -245,53 +227,5 @@ export function SyncResult({ result }: { result: SyncResultDto }) {
       {result.conflicts.length > 0 && ` Changed in both places, kept and pushed the main version of: ${result.conflicts.join(', ')}.`}
       {result.skipped.length > 0 && ` Skipped (path taken): ${result.skipped.join(', ')}.`}
     </p>
-  );
-}
-
-function GitSync({ space }: { space: SpaceDto }) {
-  const { status, sync, canSync } = useProjectSync(space.slug);
-  const st = status.data;
-  const result = sync.data;
-  return (
-    <div className="card">
-      <header className="card-header">
-        <h2>Git sync</h2>
-        {canSync && (
-          <button className="secondary small" onClick={() => sync.mutate()} disabled={sync.isPending}>
-            {sync.isPending ? 'Syncing…' : 'Sync'}
-          </button>
-        )}
-      </header>
-      {status.error && <p className="error">{status.error.message}</p>}
-      {st && !st.configured && (
-        <p className="muted">Set the {MISSING_REPO[st.provider]} in the project settings to sync with the docs repository.</p>
-      )}
-      {st?.configured && !st.connected && st.provider !== 'local' && (
-        <p className="muted">Add a {GIT_PROVIDER_LABELS[st.provider]} access token with Edit to sync with the docs repository.</p>
-      )}
-      {st?.configured && !st.connected && st.provider === 'local' && (
-        <p className="muted">Local git folders aren’t enabled on this server. Ask an administrator to set GIT_LOCAL_ROOT.</p>
-      )}
-      {st?.configured && (
-        <table>
-          <tbody>
-            <tr>
-              <th>Branch</th>
-              <td>
-                <code>{st.branch}</code>
-              </td>
-            </tr>
-            {syncFields(st).map((f) => (
-              <tr key={f.label}>
-                <th>{f.label}</th>
-                <td>{f.value}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      {sync.error && <p className="error">{sync.error.message}</p>}
-      {result && <SyncResult result={result} />}
-    </div>
   );
 }

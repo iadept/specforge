@@ -121,6 +121,10 @@ export const space = pgTable('space', {
   localRepoPath: text('local_repo_path'),
   gitUrl: text('git_url'),
   defaultBranch: text('default_branch').notNull().default('main'),
+  // Правка черновика фичи сразу выгружается в её ветку git.
+  autoSyncFeatures: boolean('auto_sync_features').notNull().default(true),
+  // Сообщение коммитов фичи в её ветку; $name — название фичи.
+  featureCommitMessage: text('feature_commit_message').notNull().default('Feature: $name'),
   createdAt: createdAt(),
 });
 

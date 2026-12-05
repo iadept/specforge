@@ -50,10 +50,35 @@ const toDto = (r: { changeset: ChangesetRow; authorName: string | null; changeCo
   authorName: r.authorName,
   changeCount: r.changeCount,
   gitBranch: r.changeset.gitBranch,
+  branchAhead: false,
   gitState: !r.changeset.gitBranch ? 'not_in_git' : !r.changeset.gitSyncedAt || r.changeset.updatedAt > r.changeset.gitSyncedAt ? 'changed' : 'synced',
   createdAt: r.changeset.createdAt.toISOString(),
   updatedAt: r.changeset.updatedAt.toISOString(),
 });
+
+type ListRow = Parameters<typeof toDto>[0];
+
+// У открытых фич сверяет вершину ветки в git с той, что известна фиче: коммит, добавленный в ветку мимо Specforge,
+// делает фичу «changed». Git недоступен — состояние берётся только из базы, список не ломается.
+async function withBranchAhead(app: FastifyInstance, s: SpaceRow, rows: ListRow[]): Promise<ChangesetDto[]> {
+  const dtos = rows.map(toDto);
+  const open = rows.filter((r) => r.changeset.status !== 'done' && r.changeset.gitBranch && r.changeset.headGitSha);
+  if (!open.length) return dtos;
+  const ahead = new Set<string>();
+  try {
+    const repo = await projectRepo(app, s);
+    if (!repo) return dtos;
+    await Promise.all(
+      open.map(async (r) => {
+        const head = await repo.branchHead(r.changeset.gitBranch!).catch(() => null);
+        if (head && head !== r.changeset.headGitSha) ahead.add(r.changeset.id);
+      }),
+    );
+  } catch (err) {
+    if (!(err instanceof HttpError)) throw err;
+  }
+  return dtos.map((d) => (ahead.has(d.id) ? { ...d, gitState: 'changed', branchAhead: true } : d));
+}
 
 async function loadDto(db: Db, spaceId: string, changesetId: string) {
   await loadChangeset(db, spaceId, changesetId);
@@ -85,9 +110,9 @@ export async function finishInGit(app: FastifyInstance, s: SpaceRow, cs: Changes
 export const changesetRoutes: FastifyPluginAsync = async (app) => {
   app.get('/spaces/:id/changesets', async (request) => {
     const { id } = spaceParams.parse(request.params);
-    await requireSpace(request, id);
+    const s = await requireSpace(request, id);
     const rows = await listQuery(app.db).where(eq(changeset.spaceId, id)).orderBy(desc(changeset.updatedAt));
-    return rows.map(toDto);
+    return withBranchAhead(app, s, rows);
   });
 
   // Новая фича начинается от текущего состояния main: его снимок становится базой черновика.
@@ -117,7 +142,7 @@ export const changesetRoutes: FastifyPluginAsync = async (app) => {
 
   app.get('/spaces/:id/changesets/:changesetId', async (request): Promise<ChangesetDetailDto> => {
     const { id, changesetId } = changesetParams.parse(request.params);
-    await requireSpace(request, id);
+    const s = await requireSpace(request, id);
     const cs = await loadChangeset(app.db, id, changesetId);
     const { base, changes, tree } = await featureState(app.db, cs);
     const now = new Map(tree.map((n) => [n.id, n]));
@@ -130,7 +155,9 @@ export const changesetRoutes: FastifyPluginAsync = async (app) => {
       .filter((c): c is ChangeDto => c !== null)
       .sort((a, b) => a.path.localeCompare(b.path));
     const mainChanges = mainChangesSince(base, await currentRows(app.db, id));
-    return { ...(await loadDto(app.db, id, changesetId)), changes: list, mainChanges };
+    const [row] = await listQuery(app.db).where(eq(changeset.id, changesetId));
+    const [dto] = await withBranchAhead(app, s, [row!]);
+    return { ...dto!, changes: list, mainChanges };
   });
 
   app.get('/spaces/:id/changesets/:changesetId/diff', async (request): Promise<FileDiffDto[]> => {
@@ -147,8 +174,8 @@ export const changesetRoutes: FastifyPluginAsync = async (app) => {
     const cs = await loadChangeset(app.db, id, changesetId);
     assertOpen(cs);
     const repo = (await projectRepo(app, s)) ?? cannotSync(s);
-    const { name, email } = request.auth!.user;
-    return syncFeature(app.db, cs, repo, { name, email });
+    const { id: authorId, name, email } = request.auth!.user;
+    return syncFeature(app.db, cs, repo, { id: authorId, name, email });
   });
 
   app.get('/spaces/:id/changesets/:changesetId/history', async (request): Promise<FeatureEventDto[]> => {

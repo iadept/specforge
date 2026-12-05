@@ -1,4 +1,4 @@
-import { type GitConnectionDto, GIT_PROVIDER_LABELS, type GitTokenStatusDto, type SpaceDto } from '@specforge/shared';
+import { type GitConnectionDto, GIT_PROVIDER_LABELS, type GitTokenStatusDto } from '@specforge/shared';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api';
 
@@ -47,33 +47,6 @@ export function TokenSummary({ c }: { c: GitConnectionDto }) {
         {c.addedBy && ` · added by ${c.addedBy}`}
       </span>
     </div>
-  );
-}
-
-// Токен доступа проекта на странице проекта: только сведения о нём; добавляют и меняют его в форме Edit.
-export function GitTokenCard({ space }: { space: SpaceDto }) {
-  const query = useGitToken(space.slug);
-  if (query.isPending) return null;
-  if (query.error) return <p className="error">{query.error.message}</p>;
-  const { provider, available, connection: c } = query.data;
-  if (provider === 'local') return null;
-
-  return (
-    <section className="card">
-      <h2>Git access</h2>
-      {!available ? (
-        <p className="muted">Access tokens aren’t configured on this server. Ask an administrator to set SECRETS_KEY.</p>
-      ) : c ? (
-        <div className="git-account">
-          <TokenSummary c={c} />
-        </div>
-      ) : (
-        <p className="muted">
-          No {GIT_PROVIDER_LABELS[provider]} access token yet.{' '}
-          Add one with Edit.
-        </p>
-      )}
-    </section>
   );
 }
 

@@ -13,6 +13,10 @@ The documents live in PostgreSQL, which is the source of truth; git is its mirro
 - **MCP server** at `/mcp` for AI agents (Claude Code, Cursor and others): list projects, CRUD folder and files, view/edit features and diff
 - **Users.** An administrator creates users; there's no self-registration and no per-project roles — every user has the same access.
 
+## Current status
+
+It is used for my own projects (including this one) as well as those of my friends. If you decide to use this project in your own work, please "star" it — that will prompt me to provide support and test all migrations. I also welcome any feedback or suggestions.
+
 ## Usage
 
 See [how try](HOW_TRY.md)

@@ -75,7 +75,11 @@ export function FeaturePage() {
   const sync = useMutation({
     mutationFn: () => api.post<FeatureSyncResultDto>(`/spaces/${ref.spaceId}/changesets/${ref.featureId}/sync`),
     onMutate: (): void => deleteBranch.reset(),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: featuresKey(ref.spaceId) }),
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: featuresKey(ref.spaceId) });
+      // Файлы из ветки меняют дерево, документы и дифф фичи.
+      if (result.pulled > 0) queryClient.invalidateQueries({ queryKey: ['space', ref.spaceId, ref.featureId] });
+    },
   });
 
   // Ветка фичи в git больше не нужна; черновик остаётся.
@@ -122,6 +126,11 @@ export function FeaturePage() {
     const title = window.prompt('Rename feature', f.title)?.trim();
     if (title && title !== f.title) update.mutate({ title });
   };
+  const confirmSync = () => {
+    // Коммиты ветки сначала попадают в черновик; документ, изменённый и там, и там, берётся из git.
+    if (f.branchAhead && !window.confirm(`The branch ${f.gitBranch} has commits that are not in this feature. Sync will pull them in first; if a document changed in both places, the git version is used. Continue?`)) return;
+    sync.mutate();
+  };
   const confirmDelete = () => {
     const lost =
       f.status === 'done'
@@ -152,7 +161,7 @@ export function FeaturePage() {
           </button>
         )}
         {canMerge && f.gitState !== 'synced' && (
-          <button className="secondary" onClick={() => sync.mutate()} disabled={sync.isPending}>
+          <button className="secondary" onClick={confirmSync} disabled={sync.isPending}>
             <SyncIcon />
             {sync.isPending ? 'Syncing…' : 'Sync'}
             <span className="muted">{f.gitState === 'changed' ? 'has changes' : 'not in git'}</span>
@@ -171,6 +180,7 @@ export function FeaturePage() {
       {sync.error && <p className="error">{sync.error.message}</p>}
       {sync.data && !deleteBranch.isSuccess && (
         <p className="muted">
+          {sync.data.pulled > 0 && `Pulled ${sync.data.pulled} file(s) from git. `}
           {sync.data.pushed
             ? `Pushed ${sync.data.pushed} file(s) to `
             : 'Nothing to push: '}

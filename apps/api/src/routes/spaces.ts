@@ -22,6 +22,8 @@ const toSpaceDto = (s: SpaceRow): SpaceDto => ({
   localRepoPath: s.localRepoPath,
   gitUrl: s.gitUrl,
   defaultBranch: s.defaultBranch,
+  autoSyncFeatures: s.autoSyncFeatures,
+  featureCommitMessage: s.featureCommitMessage,
 });
 
 // Сводка для карточек в списке проектов: черновики по статусам, последняя правка.

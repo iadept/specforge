@@ -29,7 +29,7 @@ export function FeaturesPage() {
   const space = useSpace(spaceId);
   const [picked, setPicked] = useState<Tab | null>(null);
   const [creating, setCreating] = useState(false);
-  const { sync, canSync } = useProjectSync(space.data?.slug);
+  const { sync, gitState } = useProjectSync(space.data?.slug);
 
   const [query, setQuery] = useState('');
 
@@ -55,10 +55,11 @@ export function FeaturesPage() {
           <BranchIcon />
           Show {space.data?.defaultBranch ?? 'main'}
         </Link>
-        {canSync && (
+        {gitState && (
           <button className="secondary" onClick={() => sync.mutate()} disabled={sync.isPending}>
             <SyncIcon />
             {sync.isPending ? 'Syncing…' : 'Sync'}
+            <span className="muted">{gitState}</span>
           </button>
         )}
         <Link to={`/spaces/${spaceId}/edit`} className="button secondary">

@@ -127,6 +127,8 @@ describe('local git folder', () => {
     const bare = join(root, repoName);
     execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
     const s = await setup();
+    // Выгрузка вручную: автосинхронизация выключена.
+    await s.ownerApi.patch(s.base, { autoSyncFeatures: false });
     const intro = (await s.ownerApi.post(`${s.base}/nodes`, { parentId: null, kind: 'doc', name: 'Intro', body: 'Hello' })).json() as DocDto;
     await s.sync();
 
@@ -139,6 +141,7 @@ describe('local git folder', () => {
     const first = await s.ownerApi.post(`${url}/sync`);
     expect(first.statusCode, first.body).toBe(200);
     expect(first.json()).toMatchObject({ branch: 'refunds-api', pushed: 2 });
+    expect(git(bare, 'log', '-1', '--format=%s', 'refunds-api')).toBe('Feature: Refunds API');
     expect(git(bare, 'show', 'refunds-api:intro.md')).toBe('Hello, feature');
     expect(git(bare, 'show', 'refunds-api:refunds.md')).toBe('New doc');
     // Ветка фичи выросла из main; сам main не тронут.
@@ -148,6 +151,12 @@ describe('local git folder', () => {
 
     // Повторная выгрузка без правок ничего не коммитит.
     expect((await s.ownerApi.post(`${url}/sync`)).json()).toMatchObject({ pushed: 0 });
+
+    // Сообщение коммитов фичи настраивается; $name — название фичи.
+    await s.ownerApi.patch(s.base, { featureCommitMessage: 'docs($name): update' });
+    await s.ownerApi.post(`${url}/nodes`, { parentId: null, kind: 'doc', name: 'Extra', body: 'e' });
+    await s.ownerApi.post(`${url}/sync`);
+    expect(git(bare, 'log', '-1', '--format=%s', 'refunds-api')).toBe('docs(Refunds API): update');
 
     // Фича с названием ветки по умолчанию не пишет в main.
     const named = (await s.ownerApi.post(`${s.base}/changesets`, { title: 'Main' })).json() as { id: string };
@@ -193,6 +202,68 @@ describe('local git folder', () => {
     expect(res.json()).toMatchObject({ title: 'Payments API', gitBranch: 'payments-api', gitState: 'synced' });
     expect(git(bare, 'branch', '--list', 'refunds-api')).toBe('');
     expect(git(bare, 'rev-parse', 'payments-api')).toBe(git(bare, 'rev-parse', 'main'));
+  });
+
+  it('pushes feature edits to the branch right away, unless auto sync is off', async () => {
+    const bare = join(root, repoName);
+    execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+    const s = await setup();
+    await s.ownerApi.post(`${s.base}/nodes`, { parentId: null, kind: 'doc', name: 'Intro', body: 'Hello' });
+    await s.sync();
+    const created = (await s.ownerApi.post(`${s.base}/changesets`, { title: 'Refunds API' })).json() as { id: string };
+    const url = `${s.base}/changesets/${created.id}`;
+
+    // Включено по умолчанию.
+    expect(((await s.ownerApi.get(s.base)).json() as { autoSyncFeatures: boolean }).autoSyncFeatures).toBe(true);
+    await s.ownerApi.post(`${url}/nodes`, { parentId: null, kind: 'doc', name: 'Refunds', body: 'New doc' });
+    expect(git(bare, 'show', 'refunds-api:refunds.md')).toBe('New doc');
+    expect(((await s.ownerApi.get(url)).json() as { gitState: string }).gitState).toBe('synced');
+
+    // Выключено: правка остаётся только в черновике, фича показывает «has changes».
+    expect((await s.ownerApi.patch(s.base, { autoSyncFeatures: false })).json()).toMatchObject({ autoSyncFeatures: false });
+    await s.ownerApi.post(`${url}/nodes`, { parentId: null, kind: 'doc', name: 'Manual', body: 'm' });
+    expect(() => git(bare, 'show', 'refunds-api:manual.md')).toThrow();
+    expect(((await s.ownerApi.get(url)).json() as { gitState: string }).gitState).toBe('changed');
+  });
+
+  it('pulls commits added to the feature branch in git on Sync, and keeps such a feature out of auto sync', async () => {
+    const bare = join(root, repoName);
+    execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+    const s = await setup();
+    await s.ownerApi.post(`${s.base}/nodes`, { parentId: null, kind: 'doc', name: 'Intro', body: 'Hello' });
+    await s.sync();
+    const created = (await s.ownerApi.post(`${s.base}/changesets`, { title: 'Refunds API' })).json() as { id: string };
+    const url = `${s.base}/changesets/${created.id}`;
+    const state = async () => (await s.ownerApi.get(url)).json() as { gitState: string; branchAhead: boolean };
+    await s.ownerApi.post(`${url}/nodes`, { parentId: null, kind: 'doc', name: 'Refunds', body: 'New doc' });
+    expect(await state()).toMatchObject({ gitState: 'synced', branchAhead: false });
+
+    // Коммит прямо в ветку фичи, мимо Specforge: правка refunds.md и новый файл.
+    const head = git(bare, 'rev-parse', 'refunds-api');
+    const blob = (text: string) => execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: bare, env: ENV, encoding: 'utf8', input: text }).trim();
+    const entries = git(bare, 'ls-tree', head)
+      .split('\n')
+      .filter((l) => !l.endsWith('\trefunds.md'));
+    entries.push(`100644 blob ${blob('Edited in git\n')}\trefunds.md`, `100644 blob ${blob('From git\n')}\tgit-doc.md`);
+    const tree = execFileSync('git', ['mktree'], { cwd: bare, env: ENV, encoding: 'utf8', input: `${entries.join('\n')}\n` }).trim();
+    const next = git(bare, 'commit-tree', tree, '-p', head, '-m', 'Edit in git');
+    git(bare, 'update-ref', 'refs/heads/refunds-api', next);
+    expect(await state()).toMatchObject({ gitState: 'changed', branchAhead: true });
+    const list = (await s.ownerApi.get(`${s.base}/changesets`)).json() as { id: string; branchAhead: boolean }[];
+    expect(list.find((f) => f.id === created.id)!.branchAhead).toBe(true);
+
+    // Автовыгрузка не трогает ветку с чужим коммитом; ручной Sync сначала забирает его в черновик, потом выгружает остальное.
+    await s.ownerApi.post(`${url}/nodes`, { parentId: null, kind: 'doc', name: 'More', body: 'm' });
+    expect(git(bare, 'rev-parse', 'refunds-api')).toBe(next);
+    const synced = await s.ownerApi.post(`${url}/sync`);
+    expect(synced.statusCode, synced.body).toBe(200);
+    expect(synced.json()).toMatchObject({ pulled: 2, pushed: 1 });
+    expect(await state()).toMatchObject({ gitState: 'synced', branchAhead: false });
+    expect(git(bare, 'show', 'refunds-api:more.md')).toBe('m');
+    // Файлы git остались в ветке и появились в черновике.
+    expect(git(bare, 'show', 'refunds-api:refunds.md')).toBe('Edited in git');
+    const tree2 = (await s.ownerApi.get(`${url}/tree`)).json() as { path: string }[];
+    expect(tree2.map((n) => n.path)).toEqual(expect.arrayContaining(['git-doc', 'refunds', 'more']));
   });
 
   it('deletes the feature branch on request, leaving the draft as is', async () => {

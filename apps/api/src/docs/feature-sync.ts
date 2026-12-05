@@ -2,24 +2,37 @@ import { type FeatureSyncResultDto, slugify } from '@specforge/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/index.js';
 import { changeset, space } from '../db/schema.js';
-import { conflict } from '../errors.js';
+import { conflict, HttpError } from '../errors.js';
+import { fillDraft } from '../sync/branches.js';
 import { managedFile } from '../sync/files.js';
 import type { CommitAction, DocsRepo } from '../sync/repo.js';
 import { featureDiff } from './diff.js';
-import type { ChangesetRow } from './feature.js';
+import { type ChangesetRow, featureScope } from './feature.js';
 
-type Author = { name: string; email: string };
+type Author = { id: string; name: string; email: string };
 
 // Выгрузка черновика в ветку <slug> (название фичи): один коммит с файлами, которые отличаются от ветки.
 // Новая ветка начинается от вершины ветки проекта по умолчанию. Обратно из ветки в черновик пока не забирается.
 export async function syncFeature(db: Db, cs: ChangesetRow, repo: DocsRepo, author: Author): Promise<FeatureSyncResultDto> {
-  const [s] = await db.select({ defaultBranch: space.defaultBranch }).from(space).where(eq(space.id, cs.spaceId));
+  const [s] = await db.select({ defaultBranch: space.defaultBranch, commitMessage: space.featureCommitMessage }).from(space).where(eq(space.id, cs.spaceId));
   const branch = cs.gitBranch ?? featureBranchName(cs, s!.defaultBranch);
 
   const head = await repo.branchHead(branch);
   const startFrom = head ? undefined : ((await repo.branchHead(s!.defaultBranch)) ?? undefined);
   const baseRef = head ?? startFrom;
   if (!baseRef) throw conflict('no_base_commit', `Branch ${s!.defaultBranch} has no commits yet: sync the project first`);
+
+  // Коммиты, добавленные в ветку мимо Specforge, сначала попадают в черновик. Если один документ изменён и там, и там,
+  // побеждает git; прежние версии документа остаются в его истории.
+  let pulled = 0;
+  if (head && cs.headGitSha && head !== cs.headGitSha) {
+    try {
+      pulled = await fillDraft(repo, featureScope(db, cs), cs.headGitSha, head, author.id);
+    } catch (err) {
+      // Прежнего коммита уже нет в git (ветку переписали): сравнить не с чем, выгрузка идёт как раньше.
+      if (!(err instanceof HttpError)) throw err;
+    }
+  }
 
   const existing = new Set((await repo.listFiles(baseRef)).filter((f) => managedFile(f)));
   const actions: CommitAction[] = [];
@@ -34,19 +47,19 @@ export async function syncFeature(db: Db, cs: ChangesetRow, repo: DocsRepo, auth
   }
 
   if (!actions.length) {
-    if (head) await db.update(changeset).set({ gitBranch: branch, gitSyncedAt: new Date() }).where(eq(changeset.id, cs.id));
-    return { branch, pushed: 0, commitSha: head, commitUrl: null };
+    if (head) await db.update(changeset).set({ gitBranch: branch, headGitSha: head, gitSyncedAt: new Date() }).where(eq(changeset.id, cs.id));
+    return { branch, pushed: 0, pulled, commitSha: head, commitUrl: null };
   }
   const commit = await repo.commit({
     branch,
-    message: `Feature: ${cs.title}`,
+    message: s!.commitMessage.replaceAll('$name', () => cs.title),
     actions,
     authorName: author.name,
     authorEmail: author.email,
     startFrom,
   });
-  await db.update(changeset).set({ gitBranch: branch, gitSyncedAt: new Date() }).where(eq(changeset.id, cs.id));
-  return { branch, pushed: actions.length, commitSha: commit.id, commitUrl: commit.url };
+  await db.update(changeset).set({ gitBranch: branch, headGitSha: commit.id, gitSyncedAt: new Date() }).where(eq(changeset.id, cs.id));
+  return { branch, pushed: actions.length, pulled, commitSha: commit.id, commitUrl: commit.url };
 }
 
 // Имя ветки — slug названия фичи. Ветку проекта по умолчанию фича занять не может: тогда к имени добавляется id.
@@ -64,7 +77,7 @@ export async function createFeatureBranch(db: Db, cs: ChangesetRow, repo: DocsRe
   if (!from) return null;
   const branch = featureBranchName(cs, s!.defaultBranch);
   await repo.createBranch(branch, from);
-  await db.update(changeset).set({ gitBranch: branch, gitSyncedAt: new Date() }).where(eq(changeset.id, cs.id));
+  await db.update(changeset).set({ gitBranch: branch, headGitSha: from, gitSyncedAt: new Date() }).where(eq(changeset.id, cs.id));
   return branch;
 }
 

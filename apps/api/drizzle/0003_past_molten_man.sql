@@ -1,0 +1,1 @@
+ALTER TABLE "space" ALTER COLUMN "auto_sync_features" SET DEFAULT true;

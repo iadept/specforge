@@ -1,0 +1,1 @@
+ALTER TABLE "space" ADD COLUMN "feature_commit_message" text DEFAULT 'Feature: %name%' NOT NULL;
