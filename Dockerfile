@@ -1,5 +1,6 @@
 # Build: install all dependencies, build the API bundle and the web UI.
-FROM node:22-bookworm-slim AS build
+# Always runs on the builder's own platform (the output is plain JavaScript), so multi-arch builds don't emulate it.
+FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS build
 RUN corepack enable
 WORKDIR /app
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./

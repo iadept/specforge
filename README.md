@@ -50,33 +50,6 @@ The API applies migrations on start. Until there's at least one user, the UI sho
 
 The API serves the built UI itself, so production is a single Node.js process plus PostgreSQL.
 
-### Docker
-
-```sh
-export SECRETS_KEY=$(openssl rand -base64 32) \
-       COOKIE_SECURE=true \
-       PUBLIC_URL=https://docs.example.com
-docker compose -f docker-compose.prod.yml up -d --build
-```
-
-PostgreSQL isn't published outside the compose network, so its password defaults to `specforge`; set `POSTGRES_PASSWORD` to change it (do this before the first start: the password is stored in the `pgdata` volume). No `.env` file is needed: the settings are container parameters (see [Configuration](#configuration)). `docker compose` takes them from its own environment, or from an optional `.env` next to the compose file. Keep `SECRETS_KEY` between restarts, otherwise saved project git tokens can't be decrypted.
-
-The app listens on `127.0.0.1:3000`; put a reverse proxy with TLS (Caddy, nginx, Traefik) in front of it. Back up the `pgdata` volume. To use "Local git folder" projects, mount the repositories into the container and point `GIT_LOCAL_ROOT` at the mount.
-
-To run the image on its own, pass the settings with `-e` (or `--env-file`); `DATABASE_URL` is the only required one:
-
-```sh
-docker run -d -p 3000:3000 -e DATABASE_URL=postgres://user:pass@db:5432/specforge -e COOKIE_SECURE=true ghcr.io/<owner>/specforge
-```
-
-### Without Docker
-
-```sh
-pnpm install --frozen-lockfile
-pnpm build
-NODE_ENV=production node apps/api/dist/server.js
-```
-
 ### Configuration
 
 | Variable | Default | Meaning |
