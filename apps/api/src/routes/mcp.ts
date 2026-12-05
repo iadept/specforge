@@ -139,6 +139,63 @@ function buildMcpServer(app: FastifyInstance, actor: McpUser) {
     }),
   );
 
+  // Запись всегда идёт в черновик фичи: main меняется только слиянием (change_feature → done).
+  async function createInFeature(
+    { slug, feature, path, name }: { slug: string; feature: string; path?: string; name: string },
+    kind: 'folder' | 'doc',
+  ) {
+    const scope = await resolveScope(slug, feature);
+    const dir = path?.replace(/^\/+|\/+$/g, '') ?? '';
+    let parentId: string | null = null;
+    if (dir) {
+      const parent = (await scope.tree()).find((n) => n.kind === 'folder' && n.path === dir);
+      if (!parent) throw new Error(`Folder not found: ${dir}`);
+      parentId = parent.id;
+    }
+    const id = await scope.create({ parentId, kind, name, body: '' }, actor.id);
+    const created = await scope.node(id);
+    return { result: 'created', path: nodeFile(created) };
+  }
+
+  const locationSchema = {
+    slug: z.string().describe('Project slug'),
+    feature: z.string().describe('Feature id or title'),
+    path: z.string().optional().describe('Path of the parent folder, e.g. "project"; root if omitted'),
+    name: z.string().describe('Name; the file name is derived from it'),
+  };
+
+  server.registerTool(
+    'create_folder',
+    { description: 'Create a folder in a feature draft', inputSchema: locationSchema },
+    guarded((args) => createInFeature(args, 'folder')),
+  );
+
+  server.registerTool(
+    'create_file',
+    { description: 'Create an empty file in a feature draft (fill it with edit_file)', inputSchema: locationSchema },
+    guarded((args) => createInFeature(args, 'doc')),
+  );
+
+  server.registerTool(
+    'edit_file',
+    {
+      description: 'Replace the content of a file in a feature draft',
+      inputSchema: {
+        slug: z.string().describe('Project slug'),
+        feature: z.string().describe('Feature id or title'),
+        path: z.string().describe('File path as returned by list_files'),
+        content: z.string().describe('New markdown content of the whole file'),
+      },
+    },
+    guarded(async ({ slug, feature, path, content }) => {
+      const scope = await resolveScope(slug, feature);
+      const found = (await scope.tree()).find((n) => nodeFile(n) === path);
+      if (!found) throw new Error(`File not found: ${path}`);
+      await scope.update(found.id, { baseVersionId: found.versionId, body: content }, actor.id);
+      return { result: 'updated', path };
+    }),
+  );
+
   // Фича с диффом её правок против базы: ответ view_feature и change_feature.
   const featureView = async (cs: ChangesetRow) => ({
     id: cs.id,
@@ -172,19 +229,30 @@ function buildMcpServer(app: FastifyInstance, actor: McpUser) {
     'change_feature',
     {
       description:
-        'Change the status of a feature. in_progress: start a draft. done: merge the feature into main ' +
-        '(if it has a git branch, main is pushed to git and the feature branch is deleted)',
+        'Change the description and/or the status of a feature. status in_progress: start a draft. ' +
+        'status done: merge the feature into main (if it has a git branch, main is pushed to git and the feature branch is deleted)',
       inputSchema: {
         slug: z.string().describe('Project slug'),
         feature: z.string().describe('Feature id or title'),
-        status: z.enum(['in_progress', 'done']).describe('New status'),
+        description: z.string().optional().describe('New description; unchanged if omitted'),
+        status: z.enum(['in_progress', 'done']).optional().describe('New status; unchanged if omitted'),
       },
     },
-    guarded(async ({ slug, feature, status }) => {
+    guarded(async ({ slug, feature, description, status }) => {
       const s = await findProject(slug);
-      const cs = await findFeature(s.id, feature);
-      if (cs.status === status) return featureView(cs);
-      if (cs.status === 'done') throw new Error('A done feature can’t be changed');
+      let cs = await findFeature(s.id, feature);
+      if (cs.status === 'done' && (description !== undefined || (status && status !== cs.status))) {
+        throw new Error('A done feature can’t be changed');
+      }
+
+      if (description !== undefined && description !== cs.description) {
+        await db.transaction(async (tx) => {
+          await tx.update(changeset).set({ description, updatedAt: new Date() }).where(eq(changeset.id, cs.id));
+          await logEvent(tx, { changesetId: cs.id, kind: 'description_changed', actorId: actor.id });
+        });
+        cs = await loadChangeset(db, s.id, cs.id);
+      }
+      if (!status || cs.status === status) return featureView(cs);
 
       if (status === 'in_progress') {
         if (cs.status !== 'draft') throw new Error('Status can only change in order: Draft, In progress, Done');

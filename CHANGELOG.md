@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.0] - 2026-12-05
+
+- Add new tools to MCP
+- Minor UI update
+
 ## [0.1.1] - 2026-12-05
 
 - Multi arch images

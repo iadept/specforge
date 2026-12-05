@@ -242,9 +242,6 @@ function UserMenu() {
           <button role="menuitem" className="menu-item" onClick={() => go('/profile')}>
             Profile
           </button>
-          <button role="menuitem" className="menu-item" onClick={() => go('/templates')}>
-            Templates
-          </button>
           <div className="menu-sep" />
           <button role="menuitem" className="menu-item" onClick={logout}>
             Log out

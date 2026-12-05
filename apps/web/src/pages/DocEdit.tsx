@@ -93,12 +93,6 @@ function EditForm({ docRef, doc }: { docRef: DocRef; doc: DocDto }) {
             </button>
           ))}
         </div>
-        <button className="secondary" onClick={() => setPickingLink(true)}>
-          Link to document
-        </button>
-        <button className="secondary" onClick={() => setPickingTemplate(true)}>
-          Template
-        </button>
         <Link
           to={docUrl(docRef, doc.id)}
           className="button secondary"

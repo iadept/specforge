@@ -2064,3 +2064,21 @@ input.mono {
   border-radius: var(--radius-sm);
   overflow: hidden;
 }
+
+/* Поиск и «развернуть/свернуть всё» над деревом */
+.tree-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+.tree-tools input {
+  flex: 1;
+  min-width: 0;
+}
+.tree-expand-all .icon {
+  transform: rotate(90deg);
+}
+.tree-collapse-all .icon {
+  transform: rotate(-90deg);
+}

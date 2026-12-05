@@ -58,7 +58,7 @@ Open [http://127.0.0.1:3000/](http://127.0.0.1:3000/spaces/sf/docs/7fceda4a-3314
 
 ## 5. Open your project with code
 
-1. Add mcp
+1. Add an MCP and log in within your Harness system.
 
 ```json
 {

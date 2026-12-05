@@ -34,7 +34,9 @@ export function DocTree({ docRef, canEdit }: { docRef: DocRef; canEdit: boolean 
   // В черновике фичи у изменённых узлов стоит знак правки.
   const feature = useFeature(docRef.spaceId, docRef.featureId);
   const changes = new Map(feature.data?.changes.map((c) => [c.nodeId, c.op]));
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  // По умолчанию все папки свёрнуты.
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [query, setQuery] = useState('');
   // undefined — форма закрыта.
   const [adding, setAdding] = useState<Adding | undefined>(undefined);
   const close = () => setAdding(undefined);
@@ -44,12 +46,23 @@ export function DocTree({ docRef, canEdit }: { docRef: DocRef; canEdit: boolean 
   const byId = new Map(tree.data?.map((n) => [n.id, n]));
 
   const expand = (id: string | null) =>
-    setCollapsed((prev) => {
-      if (!id || !prev.has(id)) return prev;
-      const next = new Set(prev);
-      next.delete(id);
-      return next;
+    setExpanded((prev) => {
+      if (!id || prev.has(id)) return prev;
+      return new Set(prev).add(id);
     });
+
+  // Поиск по пути: остаются подходящие узлы и папки на пути к ним, найденное показываем раскрытым.
+  const q = query.trim().toLowerCase();
+  const shown = new Set<string>();
+  if (q) {
+    for (const n of tree.data ?? []) {
+      if (!n.path.toLowerCase().includes(q)) continue;
+      for (let cur: TreeNodeDto | undefined = n; cur && !shown.has(cur.id); cur = cur.parentId ? byId.get(cur.parentId) : undefined) shown.add(cur.id);
+    }
+  }
+  const isOpen = (id: string) => (q ? true : expanded.has(id));
+  const folders = (tree.data ?? []).filter((n) => n.kind === 'folder');
+  const allExpanded = folders.length > 0 && folders.every((f) => expanded.has(f.id));
 
   // Перетаскивание: узел держим в состоянии — Safari не отдаёт dataTransfer.getData() в dragover.
   const [dragged, setDragged] = useState<TreeNodeDto | undefined>(undefined);
@@ -99,7 +112,7 @@ export function DocTree({ docRef, canEdit }: { docRef: DocRef; canEdit: boolean 
   const rowDropTarget = (n: TreeNodeDto) => (n.kind === 'folder' ? n : n.parentId ? byId.get(n.parentId)! : null);
 
   const toggle = (id: string) =>
-    setCollapsed((prev) => {
+    setExpanded((prev) => {
       const next = new Set(prev);
       if (!next.delete(id)) next.add(id);
       return next;
@@ -108,7 +121,7 @@ export function DocTree({ docRef, canEdit }: { docRef: DocRef; canEdit: boolean 
   // Отступ уровня задаётся внутри строки, чтобы подсветка наведения и выбора шла во всю ширину панели.
   const renderLevel = (parentId: string | null, depth = 0) => (
     <ul className="tree">
-      {children.get(parentId)?.map((n) => (
+      {children.get(parentId)?.filter((n) => !q || shown.has(n.id)).map((n) => (
         <li key={n.id}>
           <div
             className={`tree-row ${dragged && dropTarget === n.id ? 'drop-target' : ''}`}
@@ -117,10 +130,10 @@ export function DocTree({ docRef, canEdit }: { docRef: DocRef; canEdit: boolean 
           >
             {n.kind === 'folder' ? (
               <button
-                className={`tree-toggle ${collapsed.has(n.id) ? '' : 'open'}`}
+                className={`tree-toggle ${isOpen(n.id) ? 'open' : ''}`}
                 onClick={() => toggle(n.id)}
-                aria-label={collapsed.has(n.id) ? 'Expand' : 'Collapse'}
-                aria-expanded={!collapsed.has(n.id)}
+                aria-label={isOpen(n.id) ? 'Collapse' : 'Expand'}
+                aria-expanded={isOpen(n.id)}
               >
                 <ChevronIcon />
               </button>
@@ -128,18 +141,23 @@ export function DocTree({ docRef, canEdit }: { docRef: DocRef; canEdit: boolean 
               <span className="tree-toggle" />
             )}
             <NavLink to={docUrl(docRef, n.id)} className="tree-link" end {...dragProps(n)}>
-              {n.kind === 'doc' ? <DocIcon /> : collapsed.has(n.id) ? <FolderIcon /> : <FolderOpenIcon />}
+              {n.kind === 'doc' ? <DocIcon /> : isOpen(n.id) ? <FolderOpenIcon /> : <FolderIcon />}
               <span>{n.slug}</span>
             </NavLink>
             {changes.has(n.id) && <ChangeMark op={changes.get(n.id)!} />}
             {canEdit && n.kind === 'folder' && (
               <span className="tree-actions">
-                <AddButtons onAdd={(kind) => setAdding({ parentId: n.id, kind })} />
+                <AddButtons
+                  onAdd={(kind) => {
+                    expand(n.id);
+                    setAdding({ parentId: n.id, kind });
+                  }}
+                />
               </span>
             )}
           </div>
           {adding?.parentId === n.id && <NewNodeForm key={adding.kind} docRef={docRef} {...adding} onDone={close} />}
-          {n.kind === 'folder' && !collapsed.has(n.id) && renderLevel(n.id, depth + 1)}
+          {n.kind === 'folder' && isOpen(n.id) && renderLevel(n.id, depth + 1)}
         </li>
       ))}
     </ul>
@@ -162,11 +180,30 @@ export function DocTree({ docRef, canEdit }: { docRef: DocRef; canEdit: boolean 
           </span>
         )}
       </div>
+      <div className="tree-tools">
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search"
+          aria-label="Search documents"
+        />
+        <button
+          className={`icon-button ${allExpanded ? 'tree-collapse-all' : 'tree-expand-all'}`}
+          title={allExpanded ? 'Collapse all' : 'Expand all'}
+          aria-label={allExpanded ? 'Collapse all' : 'Expand all'}
+          disabled={!folders.length}
+          onClick={() => setExpanded(allExpanded ? new Set() : new Set(folders.map((f) => f.id)))}
+        >
+          <ChevronIcon />
+        </button>
+      </div>
       {adding?.parentId === null && <NewNodeForm key={adding.kind} docRef={docRef} {...adding} onDone={close} />}
       {tree.isPending && <p className="muted">Loading…</p>}
       {tree.error && <p className="error">{tree.error.message}</p>}
       {drop.error && <p className="error">{drop.error.message}</p>}
       {tree.data?.length === 0 && <p className="muted">No documents yet.</p>}
+      {q && tree.data && !shown.size && <p className="muted">Nothing found.</p>}
       {renderLevel(null)}
     </section>
   );

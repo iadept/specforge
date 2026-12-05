@@ -47,3 +47,39 @@ describe('MCP change_feature', () => {
     expect((await callTool('change_feature', { slug: 'payments', feature: 'Nope', status: 'done' })).isError).toBe(true);
   });
 });
+
+describe('MCP file tools', () => {
+  it('creates a folder and a file in a feature and edits the file', async () => {
+    await createUser(ctx.db, { email: 'ann@example.com' });
+    const ann = client(ctx.app, await login(ctx.app, 'ann@example.com'));
+    const base = `/api/spaces/${(await ann.post('/api/spaces', { name: 'Payments', slug: 'payments' })).json().id}`;
+    const cs = (await ann.post(`${base}/changesets`, { title: 'Docs' })).json();
+
+    const folder = await callTool('create_folder', { slug: 'payments', feature: 'Docs', name: 'Guides' });
+    expect(folder).toMatchObject({ isError: false, data: { path: 'guides/index.md' } });
+    const file = await callTool('create_file', { slug: 'payments', feature: cs.id, path: 'guides', name: 'Intro' });
+    expect(file).toMatchObject({ isError: false, data: { path: 'guides/intro.md' } });
+
+    const edit = await callTool('edit_file', { slug: 'payments', feature: 'Docs', path: 'guides/intro.md', content: '# Hi' });
+    expect(edit.isError).toBe(false);
+    const view = await callTool('view_file', { slug: 'payments', feature: 'Docs', path: 'guides/intro.md' });
+    expect(view.data.body).toBe('# Hi');
+
+    expect((await callTool('create_file', { slug: 'payments', feature: 'Docs', path: 'nope', name: 'X' })).isError).toBe(true);
+    expect((await callTool('edit_file', { slug: 'payments', feature: 'Docs', path: 'nope.md', content: '' })).isError).toBe(true);
+  });
+});
+
+describe('MCP change_feature description', () => {
+  it('edits the description without touching the status', async () => {
+    await createUser(ctx.db, { email: 'ann@example.com' });
+    const ann = client(ctx.app, await login(ctx.app, 'ann@example.com'));
+    const base = `/api/spaces/${(await ann.post('/api/spaces', { name: 'Payments', slug: 'payments' })).json().id}`;
+    await ann.post(`${base}/changesets`, { title: 'Refunds' });
+
+    const res = await callTool('change_feature', { slug: 'payments', feature: 'Refunds', description: 'Money back' });
+    expect(res).toMatchObject({ isError: false, data: { status: 'draft', description: 'Money back' } });
+    const both = await callTool('change_feature', { slug: 'payments', feature: 'Refunds', description: 'v2', status: 'in_progress' });
+    expect(both).toMatchObject({ isError: false, data: { status: 'in_progress', description: 'v2' } });
+  });
+});

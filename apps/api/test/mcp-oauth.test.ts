@@ -87,6 +87,9 @@ describe('MCP login in the browser', () => {
       'list_features',
       'list_files',
       'view_file',
+      'create_folder',
+      'create_file',
+      'edit_file',
       'view_feature',
       'change_feature',
     ]);
