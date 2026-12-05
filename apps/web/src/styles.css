@@ -1679,27 +1679,20 @@ input.mono {
   line-height: 18px;
 }
 .features-table .col-feature {
-  width: 300px;
+  /* Без ширины: имя забирает всё свободное место, у остальных колонок ширина задана */
+  min-width: 200px;
 }
 .features-table .col-status {
   width: 130px;
 }
 .features-table .col-branch {
-  width: 210px;
-}
-.features-table .col-changes {
-  width: 110px;
-}
-.features-table .col-sync {
-  width: 230px;
+  width: 260px;
 }
 .features-table .col-author {
   width: 160px;
 }
-.features-table .col-created {
-  width: 110px;
-}
 .features-table .col-updated {
+  width: 120px;
   text-align: right;
 }
 .feature-name {

@@ -5,7 +5,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../api';
 import { Avatar, StatusPill } from '../components/Badges';
 import { BranchIcon, PlusIcon, SyncIcon } from '../components/Icons';
-import { count, formatRelative } from '../format';
+import { formatRelative } from '../format';
 import { REPO_LABELS, repoValue, SyncResult, syncFields, useProjectSync } from './ProjectEdit';
 import { uiBase, useCreateFeature, useFeatures, useSpace } from '../space';
 
@@ -103,13 +103,10 @@ export function FeaturesPage() {
           <table className="features-table">
             <thead>
               <tr>
-                <th className="col-feature">Feature</th>
+                <th className="col-feature">Name</th>
                 <th className="col-status">Status</th>
-                <th className="col-branch">Branch</th>
-                <th className="col-changes">Changes</th>
-                <th className="col-sync">Sync</th>
+                <th className="col-branch">Git status</th>
                 <th className="col-author">Author</th>
-                <th className="col-created">Created</th>
                 <th className="col-updated">Updated</th>
               </tr>
             </thead>
@@ -196,11 +193,9 @@ function FeatureRow({ spaceId, feature: f }: { spaceId: string; feature: Changes
             <code>{f.gitBranch}</code>
           </span>
         ) : (
-          <span className="muted">Created on hand-off</span>
+          <span className="muted">Not pushed to git</span>
         )}
       </td>
-      <td className="muted">{f.changeCount ? count(f.changeCount, 'document') : 'No changes'}</td>
-      <td className="muted">{f.gitBranch ? '' : 'Only in the database'}</td>
       <td>
         {f.authorName ? (
           <span className="cell-with-icon">
@@ -210,9 +205,6 @@ function FeatureRow({ spaceId, feature: f }: { spaceId: string; feature: Changes
         ) : (
           <span className="muted">—</span>
         )}
-      </td>
-      <td className="muted col-created" title={new Date(f.createdAt).toLocaleString('en-US')}>
-        {formatRelative(f.createdAt)}
       </td>
       <td className="muted col-updated" title={new Date(f.updatedAt).toLocaleString('en-US')}>
         {formatRelative(f.updatedAt)}
