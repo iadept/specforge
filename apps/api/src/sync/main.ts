@@ -323,7 +323,7 @@ export async function syncMain(db: Db, spaceId: string, repo: DocsRepo, author: 
       if (actions.length > listed.length) listed.push(`… and ${actions.length - listed.length} more`);
       const commit = await repo.commit({
         branch,
-        message: `${opts.feature ? `Feature: ${opts.feature}` : `docs: sync from Specforge (${actions.length} ${actions.length === 1 ? 'file' : 'files'})`}\n\n${listed.join('\n')}`,
+        message: `${opts.feature ?? 'sync from Specforge'}\n\n${listed.join('\n')}`,
         actions,
         authorName: author.name,
         authorEmail: author.email,

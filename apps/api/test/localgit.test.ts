@@ -172,7 +172,7 @@ describe('local git folder', () => {
     expect(done.json()).toMatchObject({ status: 'done', gitBranch: null, git: { deletedBranch: 'refunds-api', error: null, sync: { pushed: 1 } } });
     expect(git(bare, 'show', 'main:intro.md')).toBe('Hello, feature');
     // Коммит в main называется по фиче.
-    expect(git(bare, 'log', '-1', '--format=%s', 'main')).toBe('Feature: Refunds API');
+    expect(git(bare, 'log', '-1', '--format=%s', 'main')).toBe('Refunds API');
     expect(git(bare, 'branch', '--list', 'refunds-api')).toBe('');
   });
 
