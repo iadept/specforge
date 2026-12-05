@@ -12,6 +12,7 @@
     "db:generate": "pnpm --filter @specforge/api db:generate",
     "db:migrate": "pnpm --filter @specforge/api db:migrate",
     "db:reset": "pnpm --filter @specforge/api db:reset",
-    "version:set": "node scripts/set-version.mjs"
+    "version:set": "node scripts/set-version.mjs",
+    "release": "git tag v$npm_package_version && git push origin v$npm_package_version"
   }
 }

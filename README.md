@@ -15,6 +15,8 @@ The documents live in PostgreSQL, which is the source of truth; git is its mirro
 
 ## Usage
 
+See [HOW_TRY.md](HOW_TRY)
+
 The version is returned by `GET /api/health` (no sign-in, also used by the Docker health check) and `GET /api/server-info`, and reported by the MCP server.
 
 ## TODO
