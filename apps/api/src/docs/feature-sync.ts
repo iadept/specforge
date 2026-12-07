@@ -52,7 +52,7 @@ export async function syncFeature(db: Db, cs: ChangesetRow, repo: DocsRepo, auth
   }
   const commit = await repo.commit({
     branch,
-    message: s!.commitMessage.replaceAll('$name', () => cs.title),
+    message: commitMessage(s!.commitMessage, cs.title),
     actions,
     authorName: author.name,
     authorEmail: author.email,
@@ -61,6 +61,9 @@ export async function syncFeature(db: Db, cs: ChangesetRow, repo: DocsRepo, auth
   await db.update(changeset).set({ gitBranch: branch, headGitSha: commit.id, gitSyncedAt: new Date() }).where(eq(changeset.id, cs.id));
   return { branch, pushed: actions.length, pulled, commitSha: commit.id, commitUrl: commit.url };
 }
+
+// Сообщение коммита из настроек проекта: $name — название фичи.
+export const commitMessage = (template: string, title: string) => template.replaceAll('$name', () => title);
 
 // Имя ветки — slug названия фичи. Ветку проекта по умолчанию фича занять не может: тогда к имени добавляется id.
 export function featureBranchName(cs: Pick<ChangesetRow, 'id' | 'title'>, defaultBranch: string) {
@@ -82,7 +85,7 @@ export async function createFeatureBranch(db: Db, cs: ChangesetRow, repo: DocsRe
 }
 
 // Фича переименована: ветка получает имя по новому названию (новая ветка на том же коммите, старая удаляется).
-// Нет ветки или имя не изменилось — ничего не делает. Возвращает новое имя ветки.
+// Нет ветки, имя не изменилось или новое имя уже занято в git — ничего не делает. Возвращает новое имя ветки.
 export async function renameFeatureBranch(db: Db, cs: ChangesetRow, title: string, repo: DocsRepo) {
   if (!cs.gitBranch) return null;
   const [s] = await db.select({ defaultBranch: space.defaultBranch }).from(space).where(eq(space.id, cs.spaceId));
@@ -91,7 +94,8 @@ export async function renameFeatureBranch(db: Db, cs: ChangesetRow, title: strin
   const head = await repo.branchHead(cs.gitBranch);
   // Ветку удалили в git: следующая выгрузка создаст её под новым именем.
   if (head) {
-    if (await repo.branchHead(branch)) throw conflict('branch_exists', `Branch ${branch} already exists in git`);
+    // Имя занято другой веткой: фича остаётся на прежней.
+    if (await repo.branchHead(branch)) return null;
     await repo.createBranch(branch, head);
     await repo.deleteBranch(cs.gitBranch);
   }

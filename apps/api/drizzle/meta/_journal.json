@@ -43,6 +43,13 @@
       "when": 1796505795227,
       "tag": "0005_legal_moonstone",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796664412022,
+      "tag": "0006_adorable_blade",
+      "breakpoints": true
     }
   ]
 }

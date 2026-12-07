@@ -121,8 +121,8 @@ type Author = { id: string; name: string; email: string };
 
 // Шаг 1: новые коммиты ветки → main. Узел, правленный в main после прошлой синхронизации, не перезаписывается
 // (побеждает БД). Шаг 2: всё, чем main отличается от ветки, — одним коммитом в ветку от имени нажавшего.
-// feature — название фичи, которую только что слили (Done): оно становится заголовком коммита.
-export async function syncMain(db: Db, spaceId: string, repo: DocsRepo, author: Author, opts: { feature?: string } = {}): Promise<SyncResultDto> {
+// message — заголовок коммита (по Done — сообщение из настроек проекта); под ним список файлов.
+export async function syncMain(db: Db, spaceId: string, repo: DocsRepo, author: Author, opts: { message?: string } = {}): Promise<SyncResultDto> {
   return db.transaction(async (tx) => {
     // Одна синхронизация на проект за раз; правки main в UI ждут её окончания.
     const [s] = await tx.select().from(space).where(eq(space.id, spaceId)).for('update');
@@ -323,7 +323,7 @@ export async function syncMain(db: Db, spaceId: string, repo: DocsRepo, author: 
       if (actions.length > listed.length) listed.push(`… and ${actions.length - listed.length} more`);
       const commit = await repo.commit({
         branch,
-        message: `${opts.feature ?? 'sync from Specforge'}\n\n${listed.join('\n')}`,
+        message: `${opts.message ?? 'sync from Specforge'}\n\n${listed.join('\n')}`,
         actions,
         authorName: author.name,
         authorEmail: author.email,

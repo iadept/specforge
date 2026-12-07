@@ -185,6 +185,62 @@ describe('local git folder', () => {
     expect(git(bare, 'branch', '--list', 'refunds-api')).toBe('');
   });
 
+  it('follows the project git settings for branches and the done commit message', async () => {
+    const bare = join(root, repoName);
+    execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+    const s = await setup();
+    const intro = (await s.ownerApi.post(`${s.base}/nodes`, { parentId: null, kind: 'doc', name: 'Intro', body: 'Hello' })).json() as DocDto;
+    await s.sync();
+    expect((await s.ownerApi.get(s.base)).json()).toMatchObject({
+      createBranchOnCreate: true,
+      deleteBranchOnDone: true,
+      deleteBranchOnDelete: true,
+      featureDoneCommitMessage: '$name',
+    });
+
+    // Удаление фичи удаляет и её ветку.
+    const dropped = (await s.ownerApi.post(`${s.base}/changesets`, { title: 'Dropped' })).json() as { id: string; gitBranch: string };
+    expect(dropped.gitBranch).toBe('dropped');
+    expect((await s.ownerApi.delete(`${s.base}/changesets/${dropped.id}`)).statusCode).toBe(204);
+    expect(git(bare, 'branch', '--list', 'dropped')).toBe('');
+
+    const settings = { createBranchOnCreate: false, deleteBranchOnDone: false, deleteBranchOnDelete: false, featureDoneCommitMessage: 'docs: $name done' };
+    expect((await s.ownerApi.patch(s.base, settings)).json()).toMatchObject(settings);
+
+    // Ветка не создаётся вместе с фичей и не удаляется вместе с ней.
+    const kept = (await s.ownerApi.post(`${s.base}/changesets`, { title: 'Kept' })).json() as { id: string; gitBranch: string | null };
+    expect(kept.gitBranch).toBeNull();
+    expect(git(bare, 'branch', '--list', 'kept')).toBe('');
+    // Ветку создаёт первая выгрузка (здесь — автосинхронизация правки).
+    await s.ownerApi.post(`${s.base}/changesets/${kept.id}/nodes`, { parentId: null, kind: 'doc', name: 'Kept', body: 'k' });
+    expect(git(bare, 'show', 'kept:kept.md')).toBe('k');
+    await s.ownerApi.delete(`${s.base}/changesets/${kept.id}`);
+    expect(git(bare, 'branch', '--list', 'kept')).not.toBe('');
+
+    // Done: main уходит в git с настроенным сообщением, ветка фичи остаётся.
+    const url = `${s.base}/changesets/${(await s.ownerApi.post(`${s.base}/changesets`, { title: 'Refunds API' })).json().id}`;
+    await s.ownerApi.patch(`${url}/nodes/${intro.id}`, { baseVersionId: intro.versionId, body: 'Hello, feature' });
+    const done = await s.ownerApi.post(`${url}/merge`);
+    expect(done.json()).toMatchObject({ status: 'done', gitBranch: 'refunds-api', git: { deletedBranch: null, error: null, sync: { pushed: 1 } } });
+    expect(git(bare, 'log', '-1', '--format=%s', 'main')).toBe('docs: Refunds API done');
+    expect(git(bare, 'branch', '--list', 'refunds-api')).not.toBe('');
+  });
+
+  it('pushes main on Done even when the feature has no branch', async () => {
+    const bare = join(root, repoName);
+    execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+    const s = await setup();
+    const intro = (await s.ownerApi.post(`${s.base}/nodes`, { parentId: null, kind: 'doc', name: 'Intro', body: 'Hello' })).json() as DocDto;
+    await s.sync();
+    await s.ownerApi.patch(s.base, { createBranchOnCreate: false, autoSyncFeatures: false });
+    const url = `${s.base}/changesets/${(await s.ownerApi.post(`${s.base}/changesets`, { title: 'Refunds API' })).json().id}`;
+    await s.ownerApi.patch(`${url}/nodes/${intro.id}`, { baseVersionId: intro.versionId, body: 'Hello, feature' });
+
+    const done = await s.ownerApi.post(`${url}/merge`);
+    expect(done.json()).toMatchObject({ status: 'done', gitBranch: null, git: { deletedBranch: null, error: null, sync: { pushed: 1 } } });
+    expect(git(bare, 'show', 'main:intro.md')).toBe('Hello, feature');
+  });
+
   it('renames the feature branch together with the feature', async () => {
     const bare = join(root, repoName);
     execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
@@ -202,6 +258,13 @@ describe('local git folder', () => {
     expect(res.json()).toMatchObject({ title: 'Payments API', gitBranch: 'payments-api', gitState: 'synced' });
     expect(git(bare, 'branch', '--list', 'refunds-api')).toBe('');
     expect(git(bare, 'rev-parse', 'payments-api')).toBe(git(bare, 'rev-parse', 'main'));
+
+    // Имя занято другой веткой: фича переименовывается, ветка остаётся прежней.
+    git(bare, 'branch', 'cards-api', 'main');
+    const taken = await s.ownerApi.patch(url, { title: 'Cards API' });
+    expect(taken.statusCode, taken.body).toBe(200);
+    expect(taken.json()).toMatchObject({ title: 'Cards API', gitBranch: 'payments-api' });
+    expect(git(bare, 'branch', '--list', 'payments-api')).not.toBe('');
   });
 
   it('pushes feature edits to the branch right away, unless auto sync is off', async () => {

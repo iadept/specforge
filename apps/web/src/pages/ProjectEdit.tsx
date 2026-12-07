@@ -142,14 +142,22 @@ function ProjectForm({ space, onDone }: { space: SpaceDto; onDone: () => void })
   );
 }
 
-// Как фичи уходят в git: сообщение коммитов и выгрузка сразу после правки. Сохраняется отдельно от формы проекта.
+// Как фичи уходят в git: ветки, сообщения коммитов и выгрузка сразу после правки. Сохраняется отдельно от формы проекта.
 function FeatureGitSettings({ space }: { space: SpaceDto }) {
   const queryClient = useQueryClient();
-  const [commitMessage, setCommitMessage] = useState(space.featureCommitMessage);
-  const [autoSync, setAutoSync] = useState(space.autoSyncFeatures);
-  const dirty = commitMessage !== space.featureCommitMessage || autoSync !== space.autoSyncFeatures;
+  const saved = {
+    createBranchOnCreate: space.createBranchOnCreate,
+    autoSyncFeatures: space.autoSyncFeatures,
+    deleteBranchOnDone: space.deleteBranchOnDone,
+    deleteBranchOnDelete: space.deleteBranchOnDelete,
+    featureCommitMessage: space.featureCommitMessage,
+    featureDoneCommitMessage: space.featureDoneCommitMessage,
+  };
+  const [form, setForm] = useState(saved);
+  const set = <K extends keyof typeof saved>(key: K, value: (typeof saved)[K]) => setForm((f) => ({ ...f, [key]: value }));
+  const dirty = (Object.keys(saved) as (keyof typeof saved)[]).some((k) => form[k] !== saved[k]);
   const save = useMutation({
-    mutationFn: () => api.patch<SpaceDto>(`/spaces/${space.slug}`, { featureCommitMessage: commitMessage, autoSyncFeatures: autoSync }),
+    mutationFn: () => api.patch<SpaceDto>(`/spaces/${space.slug}`, form),
     onSuccess: (updated) => {
       queryClient.setQueryData(['space', space.slug], updated);
       queryClient.invalidateQueries({ queryKey: ['spaces'] });
@@ -159,22 +167,35 @@ function FeatureGitSettings({ space }: { space: SpaceDto }) {
     e.preventDefault();
     save.mutate();
   };
+  const checkbox = (key: 'createBranchOnCreate' | 'autoSyncFeatures' | 'deleteBranchOnDone' | 'deleteBranchOnDelete', label: string) => (
+    <label className="inline">
+      <input type="checkbox" checked={form[key]} onChange={(e) => set(key, e.target.checked)} /> {label}
+    </label>
+  );
   return (
     <form className="stack" onSubmit={submit}>
+      {checkbox('createBranchOnCreate', 'Create branch on create feature')}
+      {checkbox('autoSyncFeatures', 'Auto sync with git feature on save changes')}
+      {checkbox('deleteBranchOnDone', 'Delete branch on done feature')}
+      {checkbox('deleteBranchOnDelete', 'Delete branch on delete feature')}
       <label>
-        Feature commit message
-        <input value={commitMessage} onChange={(e) => setCommitMessage(e.target.value)} required />
+        Feature save commit message
+        <input value={form.featureCommitMessage} onChange={(e) => set('featureCommitMessage', e.target.value)} required />
         <span className="hint">
-          <code>$name</code> is replaced with the feature name.
+          Commits of feature changes to its branch. <code>$name</code> is replaced with the feature name.
         </span>
       </label>
-      <label className="inline">
-        <input type="checkbox" checked={autoSync} onChange={(e) => setAutoSync(e.target.checked)} /> Auto sync feature after changes
+      <label>
+        Feature done commit message
+        <input value={form.featureDoneCommitMessage} onChange={(e) => set('featureDoneCommitMessage', e.target.value)} required />
+        <span className="hint">
+          The commit to <code>{space.defaultBranch}</code> when a feature is done. <code>$name</code> is replaced with the feature name.
+        </span>
       </label>
       {save.error && <p className="error">{save.error.message}</p>}
       {save.isSuccess && !dirty && <p className="muted">Saved.</p>}
       <div className="actions">
-        <button disabled={save.isPending || !dirty || !commitMessage.trim()}>Save</button>
+        <button disabled={save.isPending || !dirty || !form.featureCommitMessage.trim() || !form.featureDoneCommitMessage.trim()}>Save</button>
       </div>
     </form>
   );

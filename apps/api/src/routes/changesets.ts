@@ -17,7 +17,7 @@ import { requireSpace } from '../auth/guards.js';
 import type { Db } from '../db/index.js';
 import { changeset, changesetChange, changesetEvent, type space, user } from '../db/schema.js';
 import { featureDiff } from '../docs/diff.js';
-import { createFeatureBranch, deleteFeatureBranch, renameFeatureBranch, syncFeature } from '../docs/feature-sync.js';
+import { commitMessage, createFeatureBranch, deleteFeatureBranch, renameFeatureBranch, syncFeature } from '../docs/feature-sync.js';
 import { cannotSync, projectRepo } from './sync.js';
 import { assertOpen, type ChangesetRow, deleteChangeset, featureState, loadChangeset, logEvent, snapshotMain, withPaths } from '../docs/feature.js';
 import { conflict, HttpError } from '../errors.js';
@@ -92,14 +92,19 @@ async function requireFeature(request: FastifyRequest, spaceId: string, changese
   return loadChangeset(request.server.db, spaceId, changesetId);
 }
 
-// Done фичи с веткой: main уходит в ветку проекта, ветка фичи удаляется. Ошибку git возвращаем в ответе,
+// Done: main уходит в ветку проекта, ветка фичи удаляется (если так настроено). Ошибку git возвращаем в ответе,
 // а не бросаем: слияние в main к этому моменту уже сделано. Нужен и кнопке Done, и MCP.
-export async function finishInGit(app: FastifyInstance, s: SpaceRow, cs: ChangesetRow, author: Author): Promise<FeatureGitDoneDto> {
+// null — репозитория у проекта нет, а у фичи нет ветки: правки уйдут в git синхронизацией проекта.
+export async function finishInGit(app: FastifyInstance, s: SpaceRow, cs: ChangesetRow, author: Author): Promise<FeatureGitDoneDto | null> {
   const done: FeatureGitDoneDto = { sync: null, deletedBranch: null, error: null };
   try {
-    const repo = (await projectRepo(app, s)) ?? cannotSync(s);
-    done.sync = await syncMain(app.db, s.id, repo, author, { feature: cs.title });
-    done.deletedBranch = await deleteFeatureBranch(app.db, cs, repo);
+    const repo = await projectRepo(app, s);
+    if (!repo) {
+      if (!cs.gitBranch) return null;
+      cannotSync(s);
+    }
+    done.sync = await syncMain(app.db, s.id, repo, author, { message: commitMessage(s.featureDoneCommitMessage, cs.title) });
+    if (s.deleteBranchOnDone) done.deletedBranch = await deleteFeatureBranch(app.db, cs, repo);
   } catch (err) {
     if (!(err instanceof HttpError)) throw err;
     done.error = err.message;
@@ -130,12 +135,15 @@ export const changesetRoutes: FastifyPluginAsync = async (app) => {
       await logEvent(tx, { changesetId: created!.id, kind: 'created', actorId: authorId });
       return created!.id;
     });
-    // Ветка в git создаётся сразу; если git недоступен, фича остаётся без ветки, её создаст первая выгрузка.
-    try {
-      const repo = await projectRepo(app, s);
-      if (repo) await createFeatureBranch(app.db, await loadChangeset(app.db, id, changesetId), repo);
-    } catch (err) {
-      if (!(err instanceof HttpError)) throw err;
+    // Ветка в git создаётся сразу (если так настроено); если git недоступен, фича остаётся без ветки,
+    // её создаст первая выгрузка.
+    if (s.createBranchOnCreate) {
+      try {
+        const repo = await projectRepo(app, s);
+        if (repo) await createFeatureBranch(app.db, await loadChangeset(app.db, id, changesetId), repo);
+      } catch (err) {
+        if (!(err instanceof HttpError)) throw err;
+      }
     }
     return reply.status(201).send(await loadDto(app.db, id, changesetId));
   });
@@ -266,8 +274,8 @@ export const changesetRoutes: FastifyPluginAsync = async (app) => {
     return loadDto(app.db, id, changesetId);
   });
 
-  // Done — слияние в main: любой пользователь. Если у фичи есть ветка в git, main сразу выгружается
-  // в ветку проекта, а ветка фичи удаляется; без ветки правки уйдут в git синхронизацией проекта.
+  // Done — слияние в main: любой пользователь. Если у проекта есть репозиторий, main сразу выгружается
+  // в ветку проекта, а ветка фичи удаляется (если так настроено).
   app.post('/spaces/:id/changesets/:changesetId/merge', async (request, reply) => {
     const { id, changesetId } = changesetParams.parse(request.params);
     const s = await requireSpace(request, id);
@@ -279,7 +287,7 @@ export const changesetRoutes: FastifyPluginAsync = async (app) => {
     }
     const cs = await loadChangeset(app.db, id, changesetId);
     const { id: userId, name, email } = request.auth!.user;
-    const git = cs.gitBranch ? await finishInGit(app, s, cs, { id: userId, name, email }) : null;
+    const git = await finishInGit(app, s, cs, { id: userId, name, email });
     return { ...(await loadDto(app.db, id, changesetId)), git } satisfies MergeResultDto;
   });
 
@@ -294,10 +302,20 @@ export const changesetRoutes: FastifyPluginAsync = async (app) => {
     return loadDto(app.db, id, changesetId);
   });
 
+  // Вместе с фичей удаляется её ветка в git (если так настроено). Сбой git удаление фичи не останавливает.
   app.delete('/spaces/:id/changesets/:changesetId', async (request, reply) => {
     const { id, changesetId } = changesetParams.parse(request.params);
-    await requireFeature(request, id, changesetId);
+    const s = await requireSpace(request, id);
+    const cs = await loadChangeset(app.db, id, changesetId);
     await deleteChangeset(app.db, id, changesetId);
+    if (cs.gitBranch && s.deleteBranchOnDelete) {
+      try {
+        const repo = await projectRepo(app, s);
+        if (repo) await repo.deleteBranch(cs.gitBranch);
+      } catch (err) {
+        if (!(err instanceof HttpError)) throw err;
+      }
+    }
     return reply.status(204).send();
   });
 };

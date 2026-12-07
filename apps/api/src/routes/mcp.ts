@@ -230,7 +230,7 @@ function buildMcpServer(app: FastifyInstance, actor: McpUser) {
     {
       description:
         'Change the description and/or the status of a feature. status in_progress: start a draft. ' +
-        'status done: merge the feature into main (if it has a git branch, main is pushed to git and the feature branch is deleted)',
+        'status done: merge the feature into main (if the project has a git repository, main is pushed to git and, unless disabled in the project settings, the feature branch is deleted)',
       inputSchema: {
         slug: z.string().describe('Project slug'),
         feature: z.string().describe('Feature id or title'),
@@ -270,7 +270,7 @@ function buildMcpServer(app: FastifyInstance, actor: McpUser) {
         throw new Error(`${err.message}: ${err.conflicts.map((c) => `${c.file} (${c.reason})`).join('; ')}`);
       }
       const merged = await loadChangeset(db, s.id, cs.id);
-      const git = merged.gitBranch ? await finishInGit(app, s, merged, { id: actor.id, name: actor.name, email: actor.email }) : null;
+      const git = await finishInGit(app, s, merged, { id: actor.id, name: actor.name, email: actor.email });
       return { ...(await featureView(merged)), git };
     }),
   );

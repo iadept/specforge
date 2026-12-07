@@ -20,6 +20,7 @@ import type { EditorMode, MarkdownEditorHandle } from '../components/MarkdownEdi
 import { TemplatePicker } from '../components/TemplatePicker';
 import { formatDate } from '../format';
 import { featureKey, featuresKey, isOpenFeature, useDocRef, useFeature, useSpace } from '../space';
+import { useProjectSync } from './ProjectEdit';
 
 const MarkdownEditor = lazy(() => import('../components/MarkdownEditor'));
 
@@ -30,6 +31,8 @@ export function FeaturePage() {
   const ref = useDocRef();
   const feature = useFeature(ref.spaceId, ref.featureId);
   const space = useSpace(ref.spaceId);
+  // Есть ли у проекта доступный репозиторий: тогда Done сразу выгружает main в git.
+  const { canSync } = useProjectSync(ref.spaceId);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
@@ -109,9 +112,8 @@ export function FeaturePage() {
   const canRebase = isOpenFeature(f);
   const defaultBranch = space.data?.defaultBranch ?? 'main';
   const confirmMerge = () => {
-    const git = f.gitBranch
-      ? `Main will be pushed to ${defaultBranch} in git and the branch ${f.gitBranch} deleted.`
-      : 'Sync the project to push them to git.';
+    const branch = f.gitBranch && space.data?.deleteBranchOnDone ? ` and the branch ${f.gitBranch} deleted` : '';
+    const git = canSync ? `Main will be pushed to ${defaultBranch} in git${branch}.` : 'Sync the project to push them to git.';
     if (window.confirm(`Merge “${f.title}” into main? Its ${f.changeCount} change(s) will be applied to main. ${git}`)) {
       merge.mutate();
     }
@@ -136,7 +138,7 @@ export function FeaturePage() {
       f.status === 'done'
         ? 'The changes already merged stay in main.'
         : `Its ${f.changeCount} change(s) will be lost. Main isn’t affected.`;
-    const git = f.gitBranch ? ` The branch ${f.gitBranch} in git is deleted too.` : '';
+    const git = f.gitBranch && space.data?.deleteBranchOnDelete ? ` The branch ${f.gitBranch} in git is deleted too.` : '';
     if (window.confirm(`Delete “${f.title}”? ${lost}${git}`)) remove.mutate();
   };
 

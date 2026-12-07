@@ -116,8 +116,12 @@ export const updateSpaceBody = z
     localRepoPath: localRepoPath.nullable(),
     gitUrl: z.string().trim().min(1).nullable(),
     defaultBranch: z.string().trim().min(1),
+    createBranchOnCreate: z.boolean(),
     autoSyncFeatures: z.boolean(),
+    deleteBranchOnDone: z.boolean(),
+    deleteBranchOnDelete: z.boolean(),
     featureCommitMessage: z.string().trim().min(1).max(500),
+    featureDoneCommitMessage: z.string().trim().min(1).max(500),
   })
   .partial();
 export type UpdateSpaceBody = z.infer<typeof updateSpaceBody>;
@@ -145,8 +149,12 @@ export const spaceDto = z.object({
   localRepoPath: z.string().nullable(),
   gitUrl: z.string().nullable(),
   defaultBranch: z.string(),
+  createBranchOnCreate: z.boolean(),
   autoSyncFeatures: z.boolean(),
+  deleteBranchOnDone: z.boolean(),
+  deleteBranchOnDelete: z.boolean(),
   featureCommitMessage: z.string(),
+  featureDoneCommitMessage: z.string(),
 });
 export type SpaceDto = z.infer<typeof spaceDto>;
 
@@ -233,10 +241,10 @@ export type SyncResultDto = {
   failedBranches: string[];
 };
 
-// Шаг в git после слияния фичи с веткой: main выгружен в ветку проекта, ветка фичи удалена.
+// Шаг в git после слияния фичи: main выгружен в ветку проекта, ветка фичи удалена (если так настроено).
 // error — шаг не удался; само слияние в main при этом уже сделано.
 export type FeatureGitDoneDto = { sync: SyncResultDto | null; deletedBranch: string | null; error: string | null };
-// Ответ на Done: фича после слияния; git — null, если ветки у фичи не было.
+// Ответ на Done: фича после слияния; git — null, если у проекта нет доступного репозитория.
 export type MergeResultDto = ChangesetDto & { git: FeatureGitDoneDto | null };
 
 export type ApiError = { error: string; message: string };
