@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router';
 import { api } from '../api';
 import { ME_KEY } from '../auth';
 
-// Обязательная смена выданного администратором пароля при первом входе.
+// Required change of an admin-issued password on first login.
 export function ChangePasswordPage() {
   const navigate = useNavigate();
   return (

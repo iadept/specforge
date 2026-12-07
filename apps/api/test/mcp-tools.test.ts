@@ -4,7 +4,7 @@ import { client, createUser, login, PASSWORD, setupApp } from './helpers.js';
 
 const ctx = setupApp();
 
-// Вызов инструмента MCP со входом по логину и паролю (HTTP Basic).
+// Calls an MCP tool with login and password auth (HTTP Basic).
 async function callTool(name: string, args: Record<string, unknown>) {
   const res = await ctx.app.inject({
     method: 'POST',
@@ -29,7 +29,7 @@ describe('MCP change_feature', () => {
     const cs = (await ann.post(`${base}/changesets`, { title: 'Refunds' })).json();
     await ann.patch(`${base}/changesets/${cs.id}/nodes/${doc.id}`, { baseVersionId: doc.versionId, body: 'v2' });
 
-    // Done без git-ветки: только слияние в main.
+    // Done without a git branch: only a merge into main.
     const started = await callTool('change_feature', { slug: 'payments', feature: 'Refunds', status: 'in_progress' });
     expect(started).toMatchObject({ isError: false, data: { title: 'Refunds', status: 'in_progress' } });
     expect(started.data.diff).toHaveLength(1);
@@ -41,7 +41,7 @@ describe('MCP change_feature', () => {
     const history = (await ann.get(`${base}/changesets/${cs.id}/history`)).json() as { kind: string; actorName: string }[];
     expect(history.find((e) => e.kind === 'status_changed')).toMatchObject({ actorName: 'ann' });
 
-    // Done — конечный статус.
+    // Done is a final status.
     const back = await callTool('change_feature', { slug: 'payments', feature: 'Refunds', status: 'in_progress' });
     expect(back.isError).toBe(true);
     expect((await callTool('change_feature', { slug: 'payments', feature: 'Nope', status: 'done' })).isError).toBe(true);

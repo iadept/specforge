@@ -31,7 +31,7 @@ export function FeaturePage() {
   const ref = useDocRef();
   const feature = useFeature(ref.spaceId, ref.featureId);
   const space = useSpace(ref.spaceId);
-  // Есть ли у проекта доступный репозиторий: тогда Done сразу выгружает main в git.
+  // Whether the project has an accessible repository: then Done pushes main to git right away.
   const { canSync } = useProjectSync(ref.spaceId);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -39,7 +39,7 @@ export function FeaturePage() {
   const tabParam = params.get('tab');
   const tab = TABS.find((t) => t === tabParam) ?? 'description';
 
-  // Владельцем фичи может стать любой активный пользователь.
+  // Any active user can become the feature owner.
   const users = useQuery({ queryKey: ['users'], queryFn: () => api.get<UserSummaryDto[]>('/users') });
 
   const update = useMutation({
@@ -54,7 +54,7 @@ export function FeaturePage() {
     mutationFn: () => api.post<MergeResultDto>(`/spaces/${ref.spaceId}/changesets/${ref.featureId}/merge`),
     onMutate: (): void => rebase.reset(),
     onSuccess: () => {
-      // Слияние меняет и фичу, и дерево main.
+      // A merge changes both the feature and the main tree.
       queryClient.invalidateQueries({ queryKey: featuresKey(ref.spaceId) });
       queryClient.invalidateQueries({ queryKey: ['space', ref.spaceId, 'main'] });
       queryClient.invalidateQueries({ queryKey: ['space', ref.spaceId, 'sync'] });
@@ -64,7 +64,7 @@ export function FeaturePage() {
     mutationFn: () => api.post<ChangesetDto>(`/spaces/${ref.spaceId}/changesets/${ref.featureId}/rebase`),
     onMutate: (): void => merge.reset(),
     onSuccess: () => {
-      // Меняются база фичи, её дерево, правки и дифф.
+      // The feature base, its tree, changes and diff all change.
       queryClient.invalidateQueries({ queryKey: featuresKey(ref.spaceId) });
       queryClient.invalidateQueries({ queryKey: ['space', ref.spaceId, ref.featureId] });
     },
@@ -74,18 +74,18 @@ export function FeaturePage() {
   const mergeConflicts = conflictsOf(merge.error);
   const rebaseConflicts = conflictsOf(rebase.error);
 
-  // Выгрузка черновика в ветку фичи в git проекта.
+  // Push the draft to the feature branch in the project's git.
   const sync = useMutation({
     mutationFn: () => api.post<FeatureSyncResultDto>(`/spaces/${ref.spaceId}/changesets/${ref.featureId}/sync`),
     onMutate: (): void => deleteBranch.reset(),
     onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: featuresKey(ref.spaceId) });
-      // Файлы из ветки меняют дерево, документы и дифф фичи.
+      // Files from the branch change the tree, documents and the feature diff.
       if (result.pulled > 0) queryClient.invalidateQueries({ queryKey: ['space', ref.spaceId, ref.featureId] });
     },
   });
 
-  // Ветка фичи в git больше не нужна; черновик остаётся.
+  // The feature branch in git is no longer needed; the draft stays.
   const deleteBranch = useMutation({
     mutationFn: () => api.delete(`/spaces/${ref.spaceId}/changesets/${ref.featureId}/branch`),
     onSuccess: () => {
@@ -106,7 +106,7 @@ export function FeaturePage() {
   if (feature.isPending) return <p>Loading…</p>;
   if (feature.error) return <p className="error">{feature.error.message}</p>;
   const f = feature.data;
-  // Ролей нет: статусом, владельцем, удалением и слиянием распоряжается любой пользователь.
+  // No roles: any user manages status, owner, deletion and merging.
   const canEditDetails = f.status !== 'done';
   const canMerge = isOpenFeature(f);
   const canRebase = isOpenFeature(f);
@@ -129,7 +129,7 @@ export function FeaturePage() {
     if (title && title !== f.title) update.mutate({ title });
   };
   const confirmSync = () => {
-    // Коммиты ветки сначала попадают в черновик; документ, изменённый и там, и там, берётся из git.
+    // Branch commits go into the draft first; a document changed on both sides is taken from git.
     if (f.branchAhead && !window.confirm(`The branch ${f.gitBranch} has commits that are not in this feature. Sync will pull them in first; if a document changed in both places, the git version is used. Continue?`)) return;
     sync.mutate();
   };
@@ -150,7 +150,7 @@ export function FeaturePage() {
           <StatusPill status={f.status} />
         </div>
         <span className="spacer" />
-        {/* Статус меняется только по порядку: Draft → In progress → Done (Done ставит слияние в main). */}
+        {/* Status changes only in order: Draft → In progress → Done (Done is set by the merge into main). */}
         {f.status === 'draft' && (
           <button onClick={() => update.mutate({ status: 'in_progress' })} disabled={update.isPending}>
             In progress
@@ -252,7 +252,7 @@ export function FeaturePage() {
               <td>
                 {canEditDetails ? (
                   <select value={f.authorId ?? ''} disabled={update.isPending} onChange={(e) => update.mutate({ authorId: e.target.value })}>
-                    {/* Текущего автора могли заблокировать. */}
+                    {/* The current author may have been blocked. */}
                     {!owners.some((u) => u.id === f.authorId) && (
                       <option value={f.authorId ?? ''} disabled>
                         {f.authorName ?? 'Unknown'}
@@ -312,7 +312,7 @@ export function FeaturePage() {
   );
 }
 
-// Описание фичи в Markdown: просмотр и правка тем же редактором, что у документов.
+// Feature description in Markdown: viewed and edited with the same editor as documents.
 function FeatureDescription({
   spaceId,
   description,
@@ -401,7 +401,7 @@ function FeatureDescription({
   );
 }
 
-// Итог Done: слияние в main и, если у фичи была ветка, шаг в git.
+// Done result: merge into main and, if the feature had a branch, the git step.
 function MergeResult({ result, defaultBranch }: { result: MergeResultDto; defaultBranch: string }) {
   const { git } = result;
   if (!git) return <p className="muted">Merged into main. Sync the project to push the changes to git.</p>;

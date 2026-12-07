@@ -16,8 +16,8 @@ import type { DocsRepo } from '../sync/repo.js';
 const spaceParams = z.object({ id: z.string().uuid() });
 type SpaceRow = typeof space.$inferSelect;
 
-// Репозиторий проекта; null — синхронизироваться нечем. GitLab и GitHub вызываются токеном проекта,
-// автор коммита — нажавший кнопку. Git-папка на сервере токена не требует.
+// Project repo; null: nothing to sync with. GitLab and GitHub are called with the project token,
+// the commit author is the user who clicked. A git folder on the server needs no token.
 export async function projectRepo(app: FastifyInstance, s: SpaceRow): Promise<DocsRepo | null> {
   const { config, db } = app;
   if (!repoConfigured(s)) return null;
@@ -31,7 +31,7 @@ export async function projectRepo(app: FastifyInstance, s: SpaceRow): Promise<Do
   return s.gitProvider === 'github' ? githubRepo(githubApiUrl(host), token, s.githubRepo!) : gitlabRepo(host, token, s.gitlabProjectId!);
 }
 
-// Почему синхронизироваться нельзя: репозиторий не указан или нечем к нему подключиться.
+// Why sync isn't possible: no repo specified or no way to connect to it.
 export function cannotSync(s: SpaceRow): never {
   if (s.gitProvider === 'local') {
     if (!s.localRepoPath) throw new HttpError(400, 'local_repo_missing', 'Set the git folder path in the project settings first');
@@ -49,8 +49,8 @@ export const syncRoutes: FastifyPluginAsync = async (app) => {
     return syncStatus(app.db, s, await projectRepo(app, s));
   });
 
-  // Новые коммиты ветки по умолчанию → main, затем правки main → один коммит в ветку,
-  // затем ветки без фичи → новые фичи.
+  // New commits of the default branch -> main, then main edits -> one commit to the branch,
+  // then branches without a feature -> new features.
   app.post('/spaces/:id/sync', async (request) => {
     const { id } = spaceParams.parse(request.params);
     const s = await requireSpace(request, id);

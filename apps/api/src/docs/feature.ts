@@ -20,7 +20,7 @@ export type ChangesetRow = typeof changeset.$inferSelect;
 
 type EventData = { path?: string; from?: string | null; to?: string | null; count?: number };
 
-// Запись в историю фичи — в той же транзакции, что и само действие.
+// Feature history entry, in the same transaction as the action itself.
 export async function logEvent(
   tx: Db | Tx,
   e: { changesetId: string; kind: FeatureEventKind; actorId: string | null; nodeId?: string; versionId?: string; data?: EventData },
@@ -53,10 +53,10 @@ export function assertOpen(cs: ChangesetRow) {
   }
 }
 
-// Снимок рабочего состояния main, от которого начинается фича. Коммита у него пока нет (git_sha = null).
-// Удаление черновика: его правки, созданные в нём версии и узлы, которых нет вне черновика.
-// main и базовый снимок не меняются. Фича в Done уже влита в main: её версии остаются в истории документов,
-// из них только убирается ссылка на фичу.
+// Snapshot of main's working state the feature starts from. It has no commit yet (git_sha = null).
+// Deleting a draft: its edits, versions created in it, and nodes that don't exist outside the draft.
+// main and the base snapshot don't change. A feature in Done is already merged into main: its versions stay in document history,
+// only the link to the feature is removed from them.
 export async function deleteChangeset(db: Db, spaceId: string, changesetId: string) {
   await db.transaction(async (tx) => {
     const cs = await loadChangeset(tx, spaceId, changesetId, true);
@@ -69,7 +69,7 @@ export async function deleteChangeset(db: Db, spaceId: string, changesetId: stri
       .select({ nodeId: changesetChange.nodeId })
       .from(changesetChange)
       .where(and(eq(changesetChange.changesetId, cs.id), eq(changesetChange.op, 'create')));
-    // Сначала ссылки на версии черновика, затем сами версии: внешние ключи без каскада.
+    // First links to draft versions, then the versions themselves: foreign keys without cascade.
     await tx.delete(changesetChange).where(eq(changesetChange.changesetId, cs.id));
     await tx.delete(nodeVersion).where(eq(nodeVersion.changesetId, cs.id));
     if (created.length) {
@@ -103,7 +103,7 @@ export async function snapshotMain(tx: Tx, spaceId: string, authorId: string) {
   return created!.id;
 }
 
-// Пути из slug предков; узлы, чей родитель пропал из дерева, не показываются.
+// Paths from ancestor slugs; nodes whose parent is gone from the tree aren't shown.
 export function withPaths(rows: Iterable<NodeRow>): TreeNodeDto[] {
   const byId = new Map<string, NodeRow>();
   for (const r of rows) byId.set(r.id, r);
@@ -130,7 +130,7 @@ export function withPaths(rows: Iterable<NodeRow>): TreeNodeDto[] {
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-// Узлы снимка (без путей).
+// Snapshot nodes (without paths).
 export async function snapshotRows(db: Db | Tx, snapshotId: string | null): Promise<NodeRow[]> {
   if (!snapshotId) return [];
   return db
@@ -159,7 +159,7 @@ async function changeRows(db: Db | Tx, changesetId: string) {
     .where(eq(changesetChange.changesetId, changesetId));
 }
 
-// Дерево фичи = базовый снимок + её правки поверх.
+// Feature tree = base snapshot + its edits on top.
 export async function featureState(db: Db | Tx, cs: ChangesetRow) {
   const base = await snapshotRows(db, cs.baseSnapshotId);
   const changes = await changeRows(db, cs.id);
@@ -172,7 +172,7 @@ export async function featureState(db: Db | Tx, cs: ChangesetRow) {
 }
 
 export function featureScope(db: Db, cs: ChangesetRow): DocScope {
-  // Правки одной фичи идут по очереди: строка черновика блокируется на время транзакции.
+  // Edits to one feature run one at a time: the draft row is locked for the transaction.
   const edit = <T>(run: (tx: Tx, state: Awaited<ReturnType<typeof featureState>>) => Promise<T>) =>
     db.transaction(async (tx) => {
       assertOpen(await loadChangeset(tx, cs.spaceId, cs.id, true));
@@ -235,7 +235,7 @@ export function featureScope(db: Db, cs: ChangesetRow): DocScope {
         return created!.id;
       }),
 
-    // Первая правка узла копирует его в фичу (copy-on-write), следующие лишь переставляют new_version_id.
+    // A node's first edit copies it into the feature (copy-on-write); later ones just repoint new_version_id.
     update: (nodeId, input, authorId) =>
       edit(async (tx, { tree }) => {
         const current = find(tree, nodeId);
@@ -251,7 +251,7 @@ export function featureScope(db: Db, cs: ChangesetRow): DocScope {
         const target = parentId ? find(tree, parentId) : null;
         if (moved) assertMoveTarget(current, target);
         if ((slug !== current.slug || moved) && siblingSlugs(tree, parentId, nodeId).has(slug)) throw slugTakenError();
-        // Перенесённый узел встаёт последним в новой папке; пути потомков выводятся из родителей сами.
+        // A moved node goes last in the new folder; descendant paths are derived from parents automatically.
         const sortKey = moved ? nextSortKey(tree, parentId) : current.sortKey;
 
         const [version] = await tx
@@ -281,11 +281,11 @@ export function featureScope(db: Db, cs: ChangesetRow): DocScope {
         });
       }),
 
-    // Созданный в фиче узел просто забывается; узел из базы помечается удалённым.
+    // A node created in the feature is simply forgotten; a node from the base is marked deleted.
     remove: (nodeId, authorId) =>
       edit(async (tx, { tree, changes }) => {
         const current = find(tree, nodeId);
-        // В истории — одна запись на удалённый узел, вложенные удаляются вместе с ним.
+        // History gets one entry per deleted node; nested ones are deleted along with it.
         await logEvent(tx, { changesetId: cs.id, kind: 'doc_deleted', actorId: authorId, nodeId, data: { path: current.path } });
         const created = new Set(changes.filter((c) => c.op === 'create').map((c) => c.nodeId));
         const removed = tree.filter((n) => n.id === nodeId || n.path.startsWith(`${current.path}/`));
@@ -304,7 +304,7 @@ export function featureScope(db: Db, cs: ChangesetRow): DocScope {
         }
       }),
 
-    // Свои версии фичи и версии main до её начала.
+    // The feature's own versions and main's versions from before it started.
     history: or(
       eq(nodeVersion.changesetId, cs.id),
       and(isNull(nodeVersion.changesetId), lte(nodeVersion.createdAt, cs.createdAt)),

@@ -11,12 +11,12 @@ const slug = z
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Lowercase Latin letters, digits and hyphens only');
 
 
-// Где лежит репозиторий документации: GitLab, GitHub или git-папка на сервере (внутри GIT_LOCAL_ROOT).
+// Where the docs repository lives: GitLab, GitHub or a git folder on the server (inside GIT_LOCAL_ROOT).
 export const GIT_PROVIDERS = ['gitlab', 'github', 'local'] as const;
 export type GitProvider = (typeof GIT_PROVIDERS)[number];
 export const gitProviderSchema = z.enum(GIT_PROVIDERS);
 export const GIT_PROVIDER_LABELS: Record<GitProvider, string> = { gitlab: 'GitLab', github: 'GitHub', local: 'Local git folder' };
-// Адрес хостинга, если в проекте он не задан: gitlab.com и github.com.
+// Hosting URL if the project doesn't set one: gitlab.com and github.com.
 export const DEFAULT_GIT_HOSTS = { gitlab: 'https://gitlab.com', github: 'https://github.com' } as const;
 export const gitHostUrl = (provider: GitProvider, hostUrl: string | null) =>
   provider === 'local' ? null : (hostUrl ?? DEFAULT_GIT_HOSTS[provider]);
@@ -31,7 +31,7 @@ const githubRepo = z
   .string()
   .trim()
   .regex(/^[\w.-]+\/[\w.-]+$/, 'Use the owner/name form, e.g. acme/docs');
-// Путь относительно GIT_LOCAL_ROOT: без «..» и без ведущего «/», чтобы не выйти за корень.
+// Path relative to GIT_LOCAL_ROOT: no ".." and no leading "/", so it can't escape the root.
 const localRepoPath = z
   .string()
   .trim()
@@ -45,7 +45,7 @@ export const loginBody = z.object({
 });
 export type LoginBody = z.infer<typeof loginBody>;
 
-// Первый запуск: в системе ещё нет пользователей, первого администратора создают в UI.
+// First run: no users in the system yet, the first admin is created in the UI.
 export const setupBody = z.object({
   name: z.string().trim().min(1).max(200),
   email,
@@ -54,16 +54,16 @@ export const setupBody = z.object({
 export type SetupBody = z.infer<typeof setupBody>;
 export type SetupStatusDto = { needed: boolean };
 
-// Проверка живости для балансировщика и мониторинга; без входа.
+// Liveness check for the load balancer and monitoring; no login required.
 export type HealthDto = { status: 'ok'; version: string };
 
-// Что включено на сервере: от этого зависит, какие интеграции можно выбрать в проекте.
+// What's enabled on the server: determines which integrations a project can choose.
 export type ServerInfoDto = {
-  // Версия Specforge на сервере.
+  // Specforge version on the server.
   version: string;
-  // Задан GIT_LOCAL_ROOT — можно выбрать git-папку на сервере.
+  // GIT_LOCAL_ROOT is set: a git folder on the server can be chosen.
   localGit: boolean;
-  // Задан SECRETS_KEY — можно хранить токены GitLab и GitHub.
+  // SECRETS_KEY is set: GitLab and GitHub tokens can be stored.
   secrets: boolean;
 };
 
@@ -86,7 +86,7 @@ export const updateUserBody = z
     name: z.string().trim().min(1).max(200),
     isAdmin: z.boolean(),
     status: userStatusSchema,
-    // Новый пароль от администратора; пользователь сменит его при входе.
+    // New password from the admin; the user changes it on login.
     password,
   })
   .partial();
@@ -96,7 +96,7 @@ export const createSpaceBody = z.object({
   name: z.string().trim().min(1).max(200),
   slug,
   gitProvider: gitProviderSchema.default('gitlab'),
-  // null — gitlab.com или github.com.
+  // null means gitlab.com or github.com.
   gitHostUrl: hostUrl.nullable().default(null),
   gitlabProjectId: z.number().int().positive().nullable().default(null),
   githubRepo: githubRepo.nullable().default(null),
@@ -142,7 +142,7 @@ export const spaceDto = z.object({
   name: z.string(),
   slug: z.string(),
   gitProvider: gitProviderSchema,
-  // Адрес GitLab или GitHub проекта (с учётом умолчания); null — git-папка на сервере.
+  // GitLab or GitHub project URL (with the default applied); null means a git folder on the server.
   gitHostUrl: z.string().nullable(),
   gitlabProjectId: z.number().nullable(),
   githubRepo: z.string().nullable(),
@@ -158,93 +158,93 @@ export const spaceDto = z.object({
 });
 export type SpaceDto = z.infer<typeof spaceDto>;
 
-// Активный пользователь в списках выбора (например, владелец фичи).
+// Active user in pick lists (e.g. feature owner).
 export type UserSummaryDto = { id: string; name: string; email: string };
 
 export const meDto = z.object({
   user: userDto,
-  // Администратор, вошедший под этим пользователем через «Log in as»; null — обычный вход.
+  // Admin logged in as this user via "Log in as"; null means a regular login.
   impersonator: z.object({ id: z.string().uuid(), name: z.string(), email: z.string() }).nullable(),
 });
 export type MeDto = z.infer<typeof meDto>;
 
-// Токен доступа проекта к GitLab или GitHub (сервисный аккаунт или бот). Сам токен наружу не отдаётся.
+// Project access token for GitLab or GitHub (service account or bot). The token itself is never exposed.
 export const connectGitTokenBody = z.object({ token: z.string().trim().min(1).max(1000) });
 export type ConnectGitTokenBody = z.infer<typeof connectGitTokenBody>;
 
 export type GitConnectionDto = {
-  // Аккаунт хостинга, которому принадлежит токен.
+  // Hosting account the token belongs to.
   username: string;
   name: string;
   webUrl: string;
   tokenName: string | null;
-  // null — хостинг не сообщил scopes (у fine-grained токенов GitHub их нет).
+  // null means the host didn't report scopes (GitHub fine-grained tokens have none).
   scopes: string[] | null;
   expiresAt: string | null;
   connectedAt: string;
-  // Кто из участников добавил токен.
+  // Which member added the token.
   addedBy: string | null;
 };
 
 export type GitTokenStatusDto = {
   provider: GitProvider;
   hostUrl: string;
-  // false — на сервере не задан SECRETS_KEY, токен негде безопасно хранить.
+  // false means SECRETS_KEY isn't set on the server, so there's nowhere safe to store the token.
   available: boolean;
   connection: GitConnectionDto | null;
 };
 
-// Синхронизация проекта: ветка по умолчанию ↔ main.
+// Project sync: default branch <-> main.
 export type SyncStatusDto = {
   branch: string;
   provider: GitProvider;
-  // Указан ли репозиторий в настройках проекта (ID проекта GitLab, owner/name на GitHub, путь к папке).
+  // Whether the repository is set in project settings (GitLab project ID, owner/name on GitHub, folder path).
   configured: boolean;
-  // Можно ли синхронизироваться: у проекта есть токен GitLab/GitHub, а для папки — она разрешена на сервере.
+  // Whether sync is possible: the project has a GitLab/GitHub token, or for a folder, it's allowed on the server.
   connected: boolean;
   lastSyncedSha: string | null;
   lastSyncedAt: string | null;
-  // Узлы main, которые отличаются от git и уйдут в ветку при синхронизации.
+  // main nodes that differ from git and will go to the branch on sync.
   pendingChanges: number;
-  // Новые коммиты в ветке; null — неизвестно (нет токена, проекта или прошлой синхронизации).
+  // New commits in the branch; null means unknown (no token, project or previous sync).
   incomingCommits: number | null;
   incomingError: string | null;
 };
 
-// Выгрузка черновика фичи в её ветку git.
+// Push a feature draft to its git branch.
 export type FeatureSyncResultDto = {
   branch: string;
-  // Сколько файлов записано коммитом; 0 — ветка уже совпадает с черновиком.
+  // How many files the commit wrote; 0 means the branch already matches the draft.
   pushed: number;
-  // Сколько файлов взято из коммитов ветки в черновик.
+  // How many files were taken from branch commits into the draft.
   pulled: number;
   commitSha: string | null;
   commitUrl: string | null;
 };
 
 export type SyncResultDto = {
-  // Коммит, до которого main теперь совпадает с git; null — ветки нет.
+  // Commit up to which main now matches git; null means no branch.
   commitSha: string | null;
-  // Ссылка на коммит, если синхронизация его создала.
+  // Commit link, if the sync created one.
   commitUrl: string | null;
-  // Сколько файлов записано в ветку.
+  // How many files were written to the branch.
   pushed: number;
   imported: string[];
   deleted: string[];
-  // Файлы, изменённые в git, но правленные и в main: осталась версия БД, она же ушла в ветку.
+  // Files changed in git but also edited in main: the DB version was kept and pushed to the branch.
   conflicts: string[];
-  // Файлы, которые не удалось разместить в дереве (путь занят другим узлом).
+  // Files that couldn't be placed in the tree (path taken by another node).
   skipped: string[];
-  // Фичи, созданные из веток репозитория, у которых раньше не было фичи (названия = имена веток).
+  // Features created from repository branches that had no feature before (names = branch names).
   newFeatures: string[];
-  // Ветки, которые не удалось превратить в фичу, с причиной.
+  // Branches that couldn't be turned into a feature, with the reason.
   failedBranches: string[];
 };
 
-// Шаг в git после слияния фичи: main выгружен в ветку проекта, ветка фичи удалена (если так настроено).
-// error — шаг не удался; само слияние в main при этом уже сделано.
+// Git step after a feature merge: main pushed to the project branch, feature branch deleted (if configured).
+// error means the step failed; the merge into main itself is already done.
 export type FeatureGitDoneDto = { sync: SyncResultDto | null; deletedBranch: string | null; error: string | null };
-// Ответ на Done: фича после слияния; git — null, если у проекта нет доступного репозитория.
+// Response to Done: the feature after merging; git is null if the project has no accessible repository.
 export type MergeResultDto = ChangesetDto & { git: FeatureGitDoneDto | null };
 
 export type ApiError = { error: string; message: string };

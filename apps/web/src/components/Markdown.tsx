@@ -3,13 +3,13 @@ import ReactMarkdown, { type Components } from 'react-markdown';
 import { Link } from 'react-router';
 import remarkGfm from 'remark-gfm';
 
-// linkTo превращает ссылку на другой документ в адрес страницы: строка — открыть в приложении,
-// null — документа нет, undefined — обычная ссылка.
+// linkTo turns a link to another document into a page address: a string opens it in the app,
+// null means no such document, undefined means a regular link.
 type Props = { children: string; linkTo?: (href: string) => string | null | undefined };
 
-// Сырой HTML react-markdown не рендерит, поэтому отдельная санитизация не нужна.
+// react-markdown doesn't render raw HTML, so no separate sanitizing is needed.
 export function Markdown({ children, linkTo }: Props) {
-  // Документы, сохранённые до очистки в редакторе, могут содержать строки «<br />» вместо пустых абзацев.
+  // Documents saved before the editor cleanup may contain "<br />" lines instead of empty paragraphs.
   const text = dropEmptyLineBreaks(children);
   if (!text.trim()) return <p className="muted">This document is empty.</p>;
 

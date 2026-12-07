@@ -28,10 +28,10 @@ import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'reac
 
 export type EditorMode = 'visual' | 'source';
 
-// Вставлять как ссылку только безопасные схемы, чтобы не получить javascript: из буфера обмена.
+// Paste as a link only safe schemes, so javascript: doesn't come in from the clipboard.
 const URL_PATTERN = /^(https?:\/\/|mailto:)\S+$/i;
 
-// Выделенный текст становится ссылкой; без выделения вставляется text со ссылкой.
+// Selected text becomes a link; with no selection, text with the link is inserted.
 function applyLink(view: ProseView, mark: Mark, text: string) {
   const { from, to, empty } = view.state.selection;
   const tr = empty
@@ -40,7 +40,7 @@ function applyLink(view: ProseView, mark: Mark, text: string) {
   view.dispatch(tr.removeStoredMark(mark.type).scrollIntoView());
 }
 
-// Какие кнопки панели форматирования сейчас активны (у курсора или в выделении).
+// Which formatting toolbar buttons are active now (at the cursor or in the selection).
 type ActiveFormats = {
   strong: boolean;
   em: boolean;
@@ -73,7 +73,7 @@ function computeActive(view: ProseView): ActiveFormats {
       : state.doc.rangeHasMark(from, to, type);
   };
   const formats: ActiveFormats = { ...EMPTY_FORMATS };
-  // Блок с курсором и его предки: списки и цитаты бывают вложенными.
+  // The block at the cursor and its ancestors: lists and quotes can be nested.
   for (let depth = $from.depth; depth > 0; depth--) {
     const node = $from.node(depth);
     if (node.type.name === 'heading') formats.heading = node.attrs.level;
@@ -90,7 +90,7 @@ function computeActive(view: ProseView): ActiveFormats {
 
 const docLinkIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M6 2.5h8l4.5 4.5v14.5H6zM7.5 4v16h9.5V8H13V4zM9 11h6v1.5H9zm0 3h6v1.5H9zm0 3h4v1.5H9z"/></svg>`;
 
-// Иконки блочного форматирования — те же, что в слэш-меню Crepe.
+// Block formatting icons are the same as in the Crepe slash menu.
 const h1Icon = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M19 3H5C3.9 3 3 3.9 3 5V19C3 20.1 3.9 21 5 21H19C20.1 21 21 20.1 21 19V5C21 3.9 20.1 3 19 3ZM19 19H5V5H19V19ZM12 17H14V7H10V9H12V17Z"/></svg>`;
 const h2Icon = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M19 3H5C3.9 3 3 3.9 3 5V19C3 20.1 3.9 21 5 21H19C20.1 21 21 20.1 21 19V5C21 3.9 20.1 3 19 3ZM19 19H5V5H19V19ZM15 15H11V13H13C14.1 13 15 12.11 15 11V9C15 7.89 14.1 7 13 7H9V9H13V11H11C9.9 11 9 11.89 9 13V17H15V15Z"/></svg>`;
 const h3Icon = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M19 3H5C3.9 3 3 3.9 3 5V19C3 20.1 3.9 21 5 21H19C20.1 21 21 20.1 21 19V5C21 3.9 20.1 3 19 3ZM19 19H5V5H19V19ZM15 15V13.5C15 12.67 14.33 12 13.5 12C14.33 12 15 11.33 15 10.5V9C15 7.89 14.1 7 13 7H9V9H13V11H11V13H13V15H9V17H13C14.1 17 15 16.11 15 15Z"/></svg>`;
@@ -106,18 +106,18 @@ const linkIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"
 
 const templateIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M4 3.5h16v5H4zM5.5 5v2h13V5zM4 10.5h7v10H4zm1.5 1.5v7h4v-7zM13 10.5h7V12h-7zm0 3.5h7v1.5h-7zm0 3.5h5V19h-5z"/></svg>`;
 
-// Cmd/Ctrl+K и вставка адреса поверх выделения делают ссылку в визуальном режиме.
+// Cmd/Ctrl+K and pasting an address over a selection create a link in visual mode.
 const linkShortcuts = $prose(
   (ctx) =>
     new Plugin({
       props: {
         handleKeyDown: (_, event) => {
-          // code, а не key: сочетание должно работать и в русской раскладке.
+          // code, not key: the shortcut must also work in the Russian layout.
           if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.code !== 'KeyK') return false;
           event.preventDefault();
           return ctx.get(commandsCtx).call(toggleLinkCommand.key);
         },
-        // DOM-обработчик, а не handlePaste: иначе вставку раньше перехватывает буфер обмена Milkdown.
+        // A DOM handler, not handlePaste: otherwise Milkdown's clipboard intercepts the paste first.
         handleDOMEvents: {
           paste: (view, event) => {
             const text = event.clipboardData?.getData('text/plain').trim() ?? '';
@@ -131,7 +131,7 @@ const linkShortcuts = $prose(
     }),
 );
 
-// То же для исходника: выделенный текст превращается в [текст](адрес).
+// Same for the source: selected text becomes [text](address).
 const sourceLinks = [
   Prec.high(
     keymap.of([
@@ -140,7 +140,7 @@ const sourceLinks = [
         run: (view) => {
           const { from, to } = view.state.selection.main;
           const text = view.state.sliceDoc(from, to);
-          // Курсор встаёт на место адреса.
+          // The cursor lands on the address.
           const anchor = from + text.length + 3;
           view.dispatch({ changes: { from, to, insert: `[${text}]()` }, selection: { anchor } });
           return true;
@@ -160,8 +160,8 @@ const sourceLinks = [
   }),
 ];
 
-// Визуальный редактор сообщает об изменениях с задержкой; перед сохранением и сменой режима
-// текст нужно забрать напрямую через flush(). insertLink и insertMarkdown вставляют в позицию курсора.
+// The visual editor reports changes with a delay; before saving or switching modes
+// take the text directly via flush(). insertLink and insertMarkdown insert at the cursor.
 export type MarkdownEditorHandle = {
   flush: () => string | null;
   insertLink: (href: string, text: string) => void;
@@ -172,14 +172,14 @@ type Props = {
   value: string;
   onChange: (value: string) => void;
   mode: EditorMode;
-  // Пункт «Ссылка на документ» в меню визуального редактора: открыть выбор документа.
+  // The "Link to document" item in the visual editor menu: open the document picker.
   onDocLink?: () => void;
-  // Кнопка «Шаблоны» в панели форматирования: открыть список шаблонов проекта.
+  // The "Templates" button in the formatting toolbar: open the project's template list.
   onTemplate?: () => void;
   ref?: Ref<MarkdownEditorHandle>;
 };
 
-// Режимы не синхронизируются вживую: при переключении редактор пересоздаётся с текущим Markdown.
+// Modes don't sync live: switching recreates the editor with the current Markdown.
 export default function MarkdownEditor({ value, onChange, mode, onDocLink, onTemplate, ref }: Props) {
   return mode === 'visual' ? (
     <VisualEditor initial={value} onChange={onChange} onDocLink={onDocLink} onTemplate={onTemplate} handle={ref} />
@@ -254,8 +254,8 @@ function VisualEditor({
   const activeRef = useRef(setActive);
   activeRef.current = setActive;
 
-  // Запустить команду редактора; выделение не теряется, потому что кнопки
-  // панели отменяют mousedown (см. ToolButton).
+  // Run an editor command; the selection isn't lost because the toolbar
+  // buttons cancel mousedown (see ToolButton).
   const run = (fn: (ctx: Ctx) => void) => crepeRef.current?.editor.action(fn);
 
   useImperativeHandle(handle, () => ({
@@ -286,8 +286,8 @@ function VisualEditor({
     const crepe = new Crepe({
       root: root.current,
       defaultValue: initial,
-      // Вложения и формулы появятся вместе с поддержкой _assets/ в git.
-      // Плавающей панели у выделения нет: форматирование — в закреплённой панели над редактором.
+      // Attachments and formulas will come with _assets/ support in git.
+      // No floating toolbar at the selection: formatting is in the sticky toolbar above the editor.
       features: {
         [Crepe.Feature.ImageBlock]: false,
         [Crepe.Feature.Latex]: false,
@@ -302,7 +302,7 @@ function VisualEditor({
             builder.getGroup('advanced').addItem('doc-link', {
               ...docLinkItem,
               onRun: (ctx) => {
-                // Убрать набранную команду «/…» и открыть выбор документа.
+                // Remove the typed "/…" command and open the document picker.
                 ctx.get(commandsCtx).call(clearTextInCurrentBlockCommand.key);
                 onDocLinkRef.current?.();
               },
@@ -310,7 +310,7 @@ function VisualEditor({
         },
       },
     });
-    // Подсветка активных кнопок: трекер сообщает состояние форматирования при каждом изменении выделения.
+    // Active button highlight: the tracker reports formatting state on every selection change.
     const selectionTracker = $prose(
       () =>
         new Plugin({
@@ -329,7 +329,7 @@ function VisualEditor({
       crepeRef.current = null;
       void ready.then(() => crepe.destroy());
     };
-    // initial читается только при создании редактора.
+    // initial is read only when the editor is created.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -368,8 +368,8 @@ function VisualEditor({
   );
 }
 
-// Кнопка панели форматирования. onMouseDown отменяется, чтобы выделение
-// осталось в редакторе между нажатием и командой.
+// Formatting toolbar button. onMouseDown is cancelled so the selection
+// stays in the editor between the press and the command.
 function ToolButton({ icon, label, on, onClick }: { icon: string; label: string; on?: boolean; onClick: () => void }) {
   return (
     <button

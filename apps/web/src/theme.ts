@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-// Тема интерфейса: выбор пользователя хранится в браузере, «system» следует настройке ОС.
+// UI theme: the user's choice is stored in the browser, "system" follows the OS setting.
 export const THEMES = ['system', 'light', 'dark'] as const;
 export type Theme = (typeof THEMES)[number];
 
@@ -15,7 +15,7 @@ function readTheme(): Theme {
 
 let current = readTheme();
 
-// На <html> всегда итоговая тема, CSS смотрит только на data-theme.
+// <html> always has the resolved theme; CSS looks only at data-theme.
 function apply() {
   const dark = current === 'dark' || (current === 'system' && darkQuery.matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';

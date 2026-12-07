@@ -5,7 +5,7 @@ import { blob, nodeVersion } from '../db/schema.js';
 import { renderFile } from '../sync/files.js';
 import { type ChangesetRow, featureState, withPaths } from './feature.js';
 
-// Дифф фичи против её базы: файлы в том виде, в каком они лягут в git.
+// Feature diff against its base: files as they will land in git.
 export async function featureDiff(db: Db, cs: ChangesetRow): Promise<FileDiffDto[]> {
   const { base, changes, tree } = await featureState(db, cs);
   const now = new Map(tree.map((n) => [n.id, n]));

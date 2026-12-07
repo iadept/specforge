@@ -4,7 +4,7 @@ import { api, RequestError } from './api';
 
 export const ME_KEY = ['me'];
 
-// null — пользователь не вошёл.
+// null: the user is not logged in.
 export function useMe() {
   return useQuery({
     queryKey: ME_KEY,

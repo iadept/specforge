@@ -13,7 +13,7 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tansta
 import { useNavigate, useParams } from 'react-router';
 import { api } from './api';
 
-// Какое дерево открыто: main проекта или черновик фичи.
+// Which tree is open: the project's main or a feature draft.
 export type DocRef = { spaceId: string; featureId?: string };
 
 export function useDocRef(): DocRef {
@@ -21,7 +21,7 @@ export function useDocRef(): DocRef {
   return { spaceId: id!, featureId };
 }
 
-// Адрес дерева в API и в интерфейсе.
+// The tree's address in the API and in the UI.
 export const apiBase = ({ spaceId, featureId }: DocRef) =>
   featureId ? `/spaces/${spaceId}/changesets/${featureId}` : `/spaces/${spaceId}`;
 export const uiBase = ({ spaceId, featureId }: DocRef) =>
@@ -34,7 +34,7 @@ export const docKey = (ref: DocRef, nodeId: string) => [...refKey(ref), 'node', 
 export const featuresKey = (spaceId: string) => ['space', spaceId, 'features'];
 export const featureKey = (spaceId: string, featureId: string) => [...featuresKey(spaceId), featureId];
 
-// После правки дерева: само дерево, а в фиче ещё и счётчик её правок.
+// After a tree change: the tree itself, and in a feature also its change counter.
 export function invalidateTree(queryClient: QueryClient, ref: DocRef) {
   queryClient.invalidateQueries({ queryKey: treeKey(ref) });
   if (ref.featureId) queryClient.invalidateQueries({ queryKey: featuresKey(ref.spaceId) });
@@ -44,7 +44,7 @@ export function useSpace(id: string) {
   return useQuery({ queryKey: ['space', id], queryFn: () => api.get<SpaceDto>(`/spaces/${id}`) });
 }
 
-// Шаблоны проекта: правятся в настройках проекта, вставляются из редактора.
+// Project templates: edited in project settings, inserted from the editor.
 export const templatesKey = (spaceId: string) => ['space', spaceId, 'templates'];
 export function useTemplates(spaceId: string) {
   return useQuery({ queryKey: templatesKey(spaceId), queryFn: () => api.get<TemplateDto[]>(`/spaces/${spaceId}/templates`) });
@@ -66,7 +66,7 @@ export function useFeature(spaceId: string, featureId: string | undefined) {
   });
 }
 
-// Новая фича от текущего main; после создания открывается её черновик.
+// A new feature from the current main; after creation its draft opens.
 export function useCreateFeature(spaceId: string, onCreated?: () => void) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -82,8 +82,8 @@ export function useCreateFeature(spaceId: string, onCreated?: () => void) {
 
 export const isOpenFeature = (f: ChangesetDto) => !CLOSED_CHANGESET_STATUSES.includes(f.status);
 
-// Администратор системы проходит любую проверку, как и на сервере.
-// Ролей нет: main правит любой пользователь, фичу — пока она открыта.
+// A system admin passes any check, as on the server.
+// No roles: any user edits main, and a feature while it's open.
 export function useCanEdit(ref: DocRef) {
   const feature = useFeature(ref.spaceId, ref.featureId);
   if (!ref.featureId) return true;
@@ -96,14 +96,14 @@ export function useTree(ref: DocRef) {
   return useQuery({ queryKey: treeKey(ref), queryFn: () => api.get<TreeNodeDto[]>(`${apiBase(ref)}/tree`) });
 }
 
-// Ссылка из документа fromFile → адрес страницы в Specforge.
-// undefined — ссылка не на документ (внешняя, якорь, картинка); null — такого документа нет.
+// Link from document fromFile → page address in Specforge.
+// undefined: not a link to a document (external, anchor, image); null: no such document.
 export function useDocLinks(ref: DocRef, fromFile: string) {
   const tree = useTree(ref);
   return (href: string): string | null | undefined => {
     const link = resolveDocLink(fromFile, href);
     if (!link) return undefined;
-    // Пока дерево грузится, ссылку не помечаем битой.
+    // While the tree loads, don't mark the link as broken.
     if (!tree.data) return undefined;
     const node = tree.data.find((n) => nodeFile(n) === link.file);
     return node ? `${docUrl(ref, node.id)}${link.hash}` : null;

@@ -1,10 +1,10 @@
 import type { ChangesetStatus } from './changesets.js';
 import type { SpaceDto } from './dto.js';
 
-// Проект в списке проектов: сам проект и сводка для карточки.
+// A project in the project list: the project itself and a summary for its card.
 export type SpaceCardDto = SpaceDto & {
-  // Открытые черновики по статусам; слитые — только за последние 7 дней.
+  // Open drafts by status; merged ones only for the last 7 days.
   drafts: Partial<Record<ChangesetStatus, number>>;
-  // Последняя правка документа или черновика, иначе дата создания проекта.
+  // Last edit of a document or draft, otherwise the project creation date.
   updatedAt: string;
 };

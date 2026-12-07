@@ -78,10 +78,10 @@ function sendPage(reply: FastifyReply, html: string, status = 200) {
     .send(html);
 }
 
-// MCP-клиент (Claude Code, Cursor и др.) находит эти адреса сам: сервер отвечает 401 на /mcp,
-// клиент читает метаданные, регистрируется, открывает браузер на /oauth/authorize и обменивает код на токен.
+// The MCP client (Claude Code, Cursor, etc.) discovers these URLs itself: the server returns 401 on /mcp,
+// the client reads the metadata, registers, opens the browser at /oauth/authorize and exchanges the code for a token.
 export const oauthRoutes: FastifyPluginAsync = async (app) => {
-  // Формы входа и запрос токена приходят как application/x-www-form-urlencoded.
+  // Login forms and token requests come as application/x-www-form-urlencoded.
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_request, body, done) => {
     done(null, Object.fromEntries(new URLSearchParams(body as string)));
   });
@@ -108,7 +108,7 @@ export const oauthRoutes: FastifyPluginAsync = async (app) => {
     };
   });
 
-  // Динамическая регистрация клиента (RFC 7591): публичные клиенты без секрета.
+  // Dynamic client registration (RFC 7591): public clients without a secret.
   app.post(
     '/oauth/register',
     { config: { rateLimit: { max: app.config.loginRateLimit, timeWindow: '1 minute' } } },
@@ -131,7 +131,7 @@ export const oauthRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
-  // Параметры проверяем до показа формы: на непроверенный redirect_uri не перенаправляем никогда.
+  // Check params before showing the form: never redirect to an unverified redirect_uri.
   async function loadAuthorize(raw: unknown) {
     const parsed = authorizeQuery.safeParse(raw);
     if (!parsed.success) throw oauthError(400, 'invalid_request', 'Invalid authorization request');
@@ -186,7 +186,7 @@ export const oauthRoutes: FastifyPluginAsync = async (app) => {
       reply.header('cache-control', 'no-store');
 
       if (body.grant_type === 'authorization_code') {
-        // Код одноразовый: удаление и проверка — одним запросом, чтобы второй обмен не прошёл.
+        // The code is single-use: delete and check in one query so a second exchange fails.
         const [code] = await app.db
           .delete(oauthCode)
           .where(and(eq(oauthCode.codeHash, hashSecret(body.code)), gt(oauthCode.expiresAt, new Date())))
@@ -202,7 +202,7 @@ export const oauthRoutes: FastifyPluginAsync = async (app) => {
         return issueTokens(app.db, code.clientId, code.userId);
       }
 
-      // Refresh-токен меняется при каждом использовании.
+      // The refresh token rotates on every use.
       const [old] = await app.db
         .delete(oauthToken)
         .where(

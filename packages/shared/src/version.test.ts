@@ -4,7 +4,7 @@ import { APP_VERSION } from './version.js';
 
 const versionOf = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8')).version;
 
-// Версия задаётся в одном месте, но записана в нескольких файлах: они не должны разойтись.
+// The version is set in one place but written into several files: they must not diverge.
 describe('APP_VERSION', () => {
   it('matches every package.json', () => {
     for (const path of ['../../../package.json', '../../../apps/api/package.json', '../../../apps/web/package.json', '../package.json']) {

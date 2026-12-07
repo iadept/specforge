@@ -11,7 +11,7 @@ const TRANSLIT: Record<string, string> = {
   щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya',
 };
 
-// Slug для пути в git: транслитерация кириллицы, всё прочее — через дефис.
+// Slug for a git path: Cyrillic is transliterated, everything else becomes hyphens.
 export function slugify(name: string): string {
   const slug = [...name.toLowerCase()]
     .map((ch) => TRANSLIT[ch] ?? ch)
@@ -25,8 +25,8 @@ export function slugify(name: string): string {
 
 const slug = z.string().trim().regex(SLUG_PATTERN, 'Lowercase Latin letters, digits and hyphens only').max(80);
 
-// Отдельного заголовка у узла нет: его имя — имя файла (slug). Задаётся либо готовым slug,
-// либо любым текстом в name, из которого slug выводится (с суффиксом при совпадении).
+// A node has no separate title: its name is the file name (slug). Set either as a ready slug,
+// or as any text in name, from which the slug is derived (with a suffix on collision).
 export const createNodeBody = z
   .object({
     parentId: z.string().uuid().nullable(),
@@ -39,10 +39,10 @@ export const createNodeBody = z
 export type CreateNodeBody = z.input<typeof createNodeBody>;
 
 export const updateNodeBody = z.object({
-  // Версия, с которой начиналась правка; если документ успели изменить — 409.
+  // Version the edit started from; if the document was changed meanwhile, 409.
   baseVersionId: z.string().uuid(),
   slug: slug.optional(),
-  // Перенос в другую папку; null — в корень.
+  // Move to another folder; null means the root.
   parentId: z.string().uuid().nullable().optional(),
   body: z.string().optional(),
 });
@@ -52,7 +52,7 @@ export type TreeNodeDto = {
   id: string;
   parentId: string | null;
   kind: NodeKind;
-  // Имя файла без расширения — оно же имя узла в интерфейсе.
+  // File name without extension; also the node name in the UI.
   slug: string;
   sortKey: string;
   path: string;

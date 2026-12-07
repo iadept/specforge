@@ -7,10 +7,10 @@ import { apiBase, type DocRef, docKey, docUrl, invalidateTree, useFeature, useTr
 import { ChangeMark } from './Badges';
 import { ChevronIcon, DocIcon, DocPlusIcon, FolderIcon, FolderOpenIcon, FolderPlusIcon } from './Icons';
 
-// Куда и что добавляем: parentId null — в корень.
+// What we add and where: parentId null means the root.
 type Adding = { parentId: string | null; kind: NodeKind };
 
-// Перенести можно в корень или в папку: не в себя, не в своего потомка и не туда, где узел уже лежит.
+// A node can move to the root or a folder: not into itself, its descendant, or where it already is.
 const canMoveInto = (moved: TreeNodeDto, target: TreeNodeDto | null) =>
   target
     ? target.kind === 'folder' && target.id !== moved.id && !target.path.startsWith(`${moved.path}/`) && target.id !== moved.parentId
@@ -31,13 +31,13 @@ function useMoveNode(docRef: DocRef, onMoved: (doc: DocDto) => void) {
 
 export function DocTree({ docRef, canEdit }: { docRef: DocRef; canEdit: boolean }) {
   const tree = useTree(docRef);
-  // В черновике фичи у изменённых узлов стоит знак правки.
+  // In a feature draft, changed nodes get a change mark.
   const feature = useFeature(docRef.spaceId, docRef.featureId);
   const changes = new Map(feature.data?.changes.map((c) => [c.nodeId, c.op]));
-  // По умолчанию все папки свёрнуты.
+  // All folders are collapsed by default.
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState('');
-  // undefined — форма закрыта.
+  // undefined: the form is closed.
   const [adding, setAdding] = useState<Adding | undefined>(undefined);
   const close = () => setAdding(undefined);
 
@@ -51,7 +51,7 @@ export function DocTree({ docRef, canEdit }: { docRef: DocRef; canEdit: boolean 
       return new Set(prev).add(id);
     });
 
-  // Поиск по пути: остаются подходящие узлы и папки на пути к ним, найденное показываем раскрытым.
+  // Path search: keep matching nodes and the folders on the way to them, show matches expanded.
   const q = query.trim().toLowerCase();
   const shown = new Set<string>();
   if (q) {
@@ -64,9 +64,9 @@ export function DocTree({ docRef, canEdit }: { docRef: DocRef; canEdit: boolean 
   const folders = (tree.data ?? []).filter((n) => n.kind === 'folder');
   const allExpanded = folders.length > 0 && folders.every((f) => expanded.has(f.id));
 
-  // Перетаскивание: узел держим в состоянии — Safari не отдаёт dataTransfer.getData() в dragover.
+  // Drag and drop: the node is kept in state, since Safari doesn't return dataTransfer.getData() in dragover.
   const [dragged, setDragged] = useState<TreeNodeDto | undefined>(undefined);
-  // Папка под курсором; null — корень, undefined — бросать некуда.
+  // Folder under the cursor; null is the root, undefined means nowhere to drop.
   const [dropTarget, setDropTarget] = useState<string | null | undefined>(undefined);
   const drop = useMoveNode(docRef, (doc) => expand(doc.parentId));
   const endDrag = () => {
@@ -79,7 +79,7 @@ export function DocTree({ docRef, canEdit }: { docRef: DocRef; canEdit: boolean 
       ? {
           draggable: true,
           onDragStart: (e: DragEvent) => {
-            // Без setData Safari перетаскивание не начинает.
+            // Without setData Safari doesn't start dragging.
             e.dataTransfer.setData('text/plain', n.path);
             e.dataTransfer.effectAllowed = 'move';
             close();
@@ -90,7 +90,7 @@ export function DocTree({ docRef, canEdit }: { docRef: DocRef; canEdit: boolean 
         }
       : {};
 
-  // Бросок на документ — в его папку. Строки не пускают событие выше, иначе секция примет его как перенос в корень.
+  // Dropping on a document drops into its folder. Rows stop the event, or the section would take it as a move to the root.
   const dropProps = (target: TreeNodeDto | null) => ({
     onDragOver: (e: DragEvent) => {
       e.stopPropagation();
@@ -118,7 +118,7 @@ export function DocTree({ docRef, canEdit }: { docRef: DocRef; canEdit: boolean 
       return next;
     });
 
-  // Отступ уровня задаётся внутри строки, чтобы подсветка наведения и выбора шла во всю ширину панели.
+  // Level indent is set inside the row so hover and selection highlight span the full panel width.
   const renderLevel = (parentId: string | null, depth = 0) => (
     <ul className="tree">
       {children.get(parentId)?.filter((n) => !q || shown.has(n.id)).map((n) => (
@@ -168,7 +168,7 @@ export function DocTree({ docRef, canEdit }: { docRef: DocRef; canEdit: boolean 
       className={`sidebar-group ${dragged && dropTarget === null ? 'drop-root' : ''}`}
       {...(dragged && dropProps(null))}
       onDragLeave={(e) => {
-        // Курсор ушёл из дерева совсем: подсветку снимаем.
+        // The cursor left the tree entirely: clear the highlight.
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropTarget(undefined);
       }}
     >
@@ -219,7 +219,7 @@ function NewNodeForm({ docRef, parentId, kind, onDone }: Adding & { docRef: DocR
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [name, setName] = useState('');
-  // Имя узла — имя файла: любой текст превращается в slug, его и покажем заранее.
+  // A node's name is its file name: any text becomes a slug, so show it in advance.
   const file = name.trim() ? `${slugify(name)}${kind === 'doc' ? '.md' : '/'}` : '';
 
   const create = useMutation({

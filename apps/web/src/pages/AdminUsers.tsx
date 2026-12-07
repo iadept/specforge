@@ -20,7 +20,7 @@ export function AdminUsersPage() {
     onSettled: () => queryClient.invalidateQueries({ queryKey: KEY }),
   });
 
-  // «Log in as»: дальше всё открывается от имени пользователя, кеш администратора ему не нужен.
+  // "Log in as": from here everything opens as the user, who doesn't need the admin's cache.
   const navigate = useNavigate();
   const loginAs = useMutation({
     mutationFn: (u: UserDto) => api.post<MeDto>(`/admin/users/${u.id}/impersonate`),
@@ -81,7 +81,7 @@ export function AdminUsersPage() {
                   <button className="secondary" onClick={() => resetPassword(u)}>
                     Reset password
                   </button>
-                  {/* Под администратором и заблокированным войти нельзя — сервер тоже это проверяет. */}
+                  {/* Can't log in as an admin or a blocked user; the server checks this too. */}
                   {!u.isAdmin && u.status === 'active' && (
                     <>
                       {' '}

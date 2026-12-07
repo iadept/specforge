@@ -1,5 +1,5 @@
-// Репозиторий документации, с которым работает синхронизация: GitLab, GitHub или git-папка на сервере.
-// Все три умеют одно и то же: вершина ветки, файлы на коммите, разница двух коммитов, один коммит набора правок.
+// Docs repository the sync works with: GitLab, GitHub or a git folder on the server.
+// All three do the same: branch head, files at a commit, diff of two commits, one commit of a change set.
 
 export type CommitAction = {
   action: 'create' | 'update' | 'delete' | 'move';
@@ -10,7 +10,7 @@ export type CommitAction = {
 
 export type CompareDiff = { old_path: string; new_path: string; new_file: boolean; renamed_file: boolean; deleted_file: boolean };
 
-// startFrom — коммит, от которого начинается новая ветка; для существующей ветки не задаётся.
+// startFrom: the commit a new branch starts from; not set for an existing branch.
 export type CommitInput = {
   branch: string;
   message: string;
@@ -21,18 +21,18 @@ export type CommitInput = {
 };
 
 export type DocsRepo = {
-  // SHA вершины ветки; null — ветки нет (например, репозиторий пуст).
+  // Branch head SHA; null: no branch (e.g. the repo is empty).
   branchHead(branch: string): Promise<string | null>;
-  // Имена всех веток репозитория.
+  // Names of all repo branches.
   listBranches(): Promise<string[]>;
   listFiles(ref: string): Promise<string[]>;
   readFile(file: string, ref: string): Promise<string>;
-  // Сколько коммитов от from до to и какие файлы различаются (прямое сравнение деревьев).
+  // How many commits from `from` to `to` and which files differ (direct tree comparison).
   compare(from: string, to: string): Promise<{ commits: number; diffs: CompareDiff[] }>;
-  // Коммит поверх вершины ветки; ветки нет — создаётся. url — ссылка на коммит, если у хостинга она есть.
+  // Commit on top of the branch head; creates the branch if missing. url: link to the commit, if the hosting has one.
   commit(input: CommitInput): Promise<{ id: string; url: string | null }>;
-  // Создаёт ветку на коммите from; если ветка уже есть — ничего не делает.
+  // Creates a branch at commit `from`; does nothing if the branch exists.
   createBranch(branch: string, from: string): Promise<void>;
-  // Удаляет ветку; если её уже нет — ничего не делает.
+  // Deletes the branch; does nothing if it's already gone.
   deleteBranch(branch: string): Promise<void>;
 };

@@ -1,7 +1,7 @@
 import { HttpError } from './errors.js';
 import type { CommitInput, CompareDiff, DocsRepo } from './sync/repo.js';
 
-// Минимальный клиент GitLab REST API v4 с токеном проекта.
+// Minimal GitLab REST API v4 client using the project token.
 export type GitlabUser = { id: number; username: string; name: string; web_url: string };
 export type GitlabTokenInfo = { name: string; scopes: string[]; expires_at: string | null };
 
@@ -35,7 +35,7 @@ async function call<T>(baseUrl: string, token: string, method: string, path: str
   return { status: res.status, body: res.ok ? (body as T) : ((body as T) ?? null), headers: res.headers };
 }
 
-// Сообщение GitLab об ошибке: строка, объект полей или массив.
+// GitLab error message: a string, an object of fields or an array.
 const gitlabMessage = (body: unknown) => {
   const m = (body as { message?: unknown; error?: unknown } | null)?.message ?? (body as { error?: unknown } | null)?.error;
   return typeof m === 'string' ? m : m ? JSON.stringify(m) : '';
@@ -49,19 +49,19 @@ function fail(r: Reply<unknown>, what: string): never {
   throw new HttpError(502, 'gitlab_error', `GitLab couldn't ${what} (${r.status}${detail ? `: ${detail}` : ''})`);
 }
 
-// Проверяет токен: кто его владелец и, если GitLab отдаёт, его название, scopes и срок.
+// Checks the token: who owns it and, if GitLab provides them, its name, scopes and expiry.
 export async function inspectToken(baseUrl: string, token: string) {
   const me = await call<GitlabUser>(baseUrl, token, 'GET', '/user');
   if (me.status === 401 || me.status === 403) {
     throw new HttpError(400, 'invalid_token', 'GitLab rejected this token: it is wrong, expired or revoked');
   }
   if (me.status !== 200 || !me.body) throw new HttpError(502, 'gitlab_error', `GitLab answered ${me.status}`);
-  // Эндпоинт есть только для personal/project/group access token; для прочих сведений о токене нет.
+  // The endpoint exists only for personal/project/group access tokens; others have no token info.
   const info = await call<GitlabTokenInfo>(baseUrl, token, 'GET', '/personal_access_tokens/self');
   return { user: me.body, token: info.status === 200 ? info.body : null };
 }
 
-// Репозиторий проекта GitLab: чтение веток, файлов и сравнений, коммит набора правок.
+// GitLab project repo: reading branches, files and comparisons, committing a change set.
 export function gitlabRepo(baseUrl: string, token: string, projectId: number): DocsRepo {
   const repo = `/projects/${projectId}/repository`;
   const get = <T>(path: string) => call<T>(baseUrl, token, 'GET', `${repo}${path}`);
@@ -69,7 +69,7 @@ export function gitlabRepo(baseUrl: string, token: string, projectId: number): D
   async function branchHead(branch: string): Promise<string | null> {
     const r = await get<{ commit: { id: string } }>(`/branches/${encodeURIComponent(branch)}`);
     if (r.status === 404) {
-      // Отличаем «нет ветки» от «нет проекта»: проект без доступа тоже отвечает 404.
+      // Tell "no branch" from "no project": a project without access also returns 404.
       const project = await call(baseUrl, token, 'GET', `/projects/${projectId}`);
       if (project.status !== 200) fail(project, `open project ${projectId}`);
       return null;
@@ -133,14 +133,14 @@ export function gitlabRepo(baseUrl: string, token: string, projectId: number): D
     async createBranch(branch, from) {
       if (await branchHead(branch)) return;
       const r = await call(baseUrl, token, 'POST', `${repo}/branches?branch=${encodeURIComponent(branch)}&ref=${encodeURIComponent(from)}`);
-      // 400 — ветку успели создать.
+      // 400: the branch was already created.
       if (r.status !== 201 && r.status !== 400) fail(r, `create branch ${branch}`);
     },
 
     async deleteBranch(branch) {
       if (!(await branchHead(branch))) return;
       const r = await call(baseUrl, token, 'DELETE', `${repo}/branches/${encodeURIComponent(branch)}`);
-      // 404 — ветку успели удалить.
+      // 404: the branch was already deleted.
       if (r.status !== 204 && r.status !== 404) fail(r, `delete branch ${branch}`);
     },
   };

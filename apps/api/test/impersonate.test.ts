@@ -24,7 +24,7 @@ describe('log in as', () => {
     expect((res.json() as MeDto).impersonator).toMatchObject({ email: 'admin@example.com' });
     const asAnn = client(ctx.app, sessionCookie(res));
 
-    // Видно ровно то, что видит пользователь; пароль сменить не просят и не дают.
+    // Sees exactly what the user sees; no password change is asked for or allowed.
     const me = (await asAnn.get('/api/me')).json() as MeDto;
     expect(me.user.email).toBe('ann@example.com');
     expect(me.impersonator!.email).toBe('admin@example.com');
@@ -33,14 +33,14 @@ describe('log in as', () => {
     const pw = await asAnn.post('/api/auth/change-password', { currentPassword: 'x', newPassword: 'new-password-1' });
     expect(pw.json().error).toBe('impersonating');
 
-    // Прежняя сессия администратора закрыта.
+    // The admin's previous session is closed.
     expect((await s.adminApi.get('/api/me')).statusCode).toBe(401);
 
     const back = await asAnn.post('/api/auth/stop-impersonating');
     expect(back.statusCode, back.body).toBe(200);
     expect((back.json() as MeDto)).toMatchObject({ user: { email: 'admin@example.com' }, impersonator: null });
     expect((await client(ctx.app, sessionCookie(back)).get('/api/admin/users')).statusCode).toBe(200);
-    // Сессия под пользователем больше не действует.
+    // The session as the user no longer works.
     expect((await asAnn.get('/api/me')).statusCode).toBe(401);
   });
 

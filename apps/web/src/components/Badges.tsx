@@ -1,8 +1,8 @@
 import type { ChangeOp, ChangesetStatus } from '@specforge/shared';
 
-// Метки и значки из дизайн-системы (Figma: RoleBadge, StatusPill, Avatar, ChangeMark).
+// Labels and badges from the design system (Figma: RoleBadge, StatusPill, Avatar, ChangeMark).
 
-// Значок администратора системы (ролей в проектах нет).
+// System admin badge (projects have no roles).
 export function AdminBadge() {
   return <span className="role-badge strong">Admin</span>;
 }
@@ -41,7 +41,7 @@ export function Avatar({ name, size = 28 }: { name: string; size?: 24 | 28 }) {
 const CHANGE_SIGNS: Record<ChangeOp, string> = { create: '+', update: '•', delete: '−', move: '→' };
 const CHANGE_TITLES: Record<ChangeOp, string> = { create: 'Added', update: 'Modified', delete: 'Deleted', move: 'Moved' };
 
-// Знак обязателен, цвет лишь повторяет его.
+// The symbol is required; the color only repeats it.
 export function ChangeMark({ op }: { op: ChangeOp }) {
   return (
     <span className={`change-mark change-${op}`} title={CHANGE_TITLES[op]}>

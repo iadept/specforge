@@ -12,7 +12,7 @@ import { featuresKey, useSpace } from '../space';
 const TABS = ['info', 'git', 'templates'] as const;
 const TAB_LABELS = { info: 'Info', git: 'Git settings', templates: 'Templates' } as const;
 
-// Настройки проекта: вкладки Info (название, репозиторий, интеграция и токен), Git settings (выгрузка фич в git) и Templates.
+// Project settings: tabs Info (name, repository, integration and token), Git settings (pushing features to git) and Templates.
 export function ProjectEditPage() {
   const { id } = useParams<{ id: string }>();
   const space = useSpace(id!);
@@ -68,12 +68,12 @@ function ProjectForm({ space, onDone }: { space: SpaceDto; onDone: () => void })
   const [removeToken, setRemoveToken] = useState(false);
   const provider = integration.gitProvider;
   const hostUrl = provider === 'local' ? '' : integration.gitHostUrl.trim().replace(/\/+$/, '') || DEFAULT_GIT_HOSTS[provider];
-  // Тот же хостинг и адрес — прежний токен остаётся.
+  // Same host and address: the current token stays.
   const hostChanged = provider !== space.gitProvider || (provider !== 'local' && hostUrl !== space.gitHostUrl);
   const [defaultBranch, setDefaultBranch] = useState(space.defaultBranch);
 
   const save = useMutation({
-    // Сначала настройки проекта: токен проверяется уже на новом хостинге.
+    // Project settings first: the token is then checked against the new host.
     mutationFn: async () => {
       const updated = await api.patch<SpaceDto>(`/spaces/${space.slug}`, {
         name,
@@ -86,11 +86,11 @@ function ProjectForm({ space, onDone }: { space: SpaceDto; onDone: () => void })
       else if (removeToken && !hostChanged) await api.delete(`/spaces/${space.slug}/git-token`);
       return updated;
     },
-    // Настройки могли сохраниться, даже если токен не принят: обновляем всё, что от них зависит.
+    // Settings may have saved even if the token was rejected: refresh everything that depends on them.
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['space', space.slug] });
       queryClient.invalidateQueries({ queryKey: ['spaces'] });
-      // Смена хостинга удаляет токен и сбрасывает точку синхронизации.
+      // Changing the host deletes the token and resets the sync point.
       queryClient.invalidateQueries({ queryKey: gitTokenKey(space.slug) });
       queryClient.invalidateQueries({ queryKey: ['space', space.slug, 'sync'] });
     },
@@ -142,7 +142,7 @@ function ProjectForm({ space, onDone }: { space: SpaceDto; onDone: () => void })
   );
 }
 
-// Как фичи уходят в git: ветки, сообщения коммитов и выгрузка сразу после правки. Сохраняется отдельно от формы проекта.
+// How features go to git: branches, commit messages and pushing right after a change. Saved separately from the project form.
 function FeatureGitSettings({ space }: { space: SpaceDto }) {
   const queryClient = useQueryClient();
   const saved = {
@@ -201,8 +201,8 @@ function FeatureGitSettings({ space }: { space: SpaceDto }) {
   );
 }
 
-// Синхронизация проекта: новые коммиты ветки по умолчанию → main, затем правки main → один коммит в ветку.
-// slug undefined — проект ещё грузится.
+// Project sync: new commits on the default branch → main, then main changes → one commit to the branch.
+// slug undefined: the project is still loading.
 export function useProjectSync(slug: string | undefined) {
   const queryClient = useQueryClient();
   const key = ['space', slug, 'sync'];
@@ -211,14 +211,14 @@ export function useProjectSync(slug: string | undefined) {
     mutationFn: () => api.post<SyncResultDto>(`/spaces/${slug}/sync`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: key });
-      // Импорт меняет дерево и документы main, а ветки без фичи становятся новыми фичами.
+      // Import changes main's tree and documents, and branches without a feature become new features.
       queryClient.invalidateQueries({ queryKey: ['space', slug, 'main'] });
       queryClient.invalidateQueries({ queryKey: featuresKey(slug!) });
     },
   });
-  // Кнопка Sync имеет смысл, только когда репозиторий указан и к нему есть доступ.
+  // The Sync button only makes sense when a repository is set and accessible.
   const canSync = Boolean(status.data?.configured && status.data.connected);
-  // Ни разу не синхронизирован — «not in git»; есть правки main или новые коммиты — «has changes»; иначе кнопка не нужна.
+  // Never synced: "not in git"; main changes or new commits: "has changes"; otherwise no button is needed.
   const st = status.data;
   const gitState = !canSync || !st ? null : !st.lastSyncedSha ? 'not in git' : st.pendingChanges || st.incomingCommits ? 'has changes' : null;
   return { status, sync, canSync, gitState };

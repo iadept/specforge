@@ -6,7 +6,7 @@ import type { Db } from '../db/index.js';
 import { session, user } from '../db/schema.js';
 
 export const SESSION_COOKIE = 'sf_session';
-// Вход администратора под другим пользователем живёт недолго.
+// An admin's login as another user is short-lived.
 export const IMPERSONATION_TTL_HOURS = 4;
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -31,7 +31,7 @@ export function setSessionCookie(reply: FastifyReply, token: string, expires: Da
 
 const impersonator = alias(user, 'impersonator');
 
-// Пользователь сессии и, если это «Log in as», администратор, который вошёл под ним.
+// The session user and, for "Log in as", the admin logged in as them.
 export async function findSessionUser(db: Db, token: string) {
   const [row] = await db
     .select({ sessionId: session.id, user, impersonator })

@@ -18,7 +18,7 @@ export async function runMigrations(db: Db) {
   await migrate(db, { migrationsFolder });
 }
 
-// Удаляет все таблицы, данные и журнал миграций, затем применяет миграции заново: пустая БД как после установки.
+// Drops all tables, data and the migration journal, then reapplies migrations: an empty DB as after install.
 export async function resetDatabase(url: string) {
   const sql = postgres(url, { onnotice: () => {} });
   try {
@@ -36,7 +36,7 @@ export async function resetDatabase(url: string) {
   }
 }
 
-// Код ошибки нарушения уникальности в PostgreSQL.
+// PostgreSQL unique violation error code.
 export function isUniqueViolation(err: unknown): boolean {
   const e = err as { code?: string; cause?: { code?: string } };
   return e?.code === '23505' || e?.cause?.code === '23505';

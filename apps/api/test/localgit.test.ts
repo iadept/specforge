@@ -6,7 +6,7 @@ import type { DocDto, SyncResultDto, SyncStatusDto, TreeNodeDto } from '@specfor
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { client, createUser, login, setupApp } from './helpers.js';
 
-// Настоящие git-репозитории во временном каталоге: он же GIT_LOCAL_ROOT.
+// Real git repos in a temp dir, which is also GIT_LOCAL_ROOT.
 const root = mkdtempSync(join(tmpdir(), 'specforge-git-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
@@ -19,7 +19,7 @@ beforeEach(() => {
   repoName = `repo-${++n}`;
 });
 
-// Обычный репозиторий с извлечённой веткой main.
+// Regular (non-bare) repo with main checked out.
 function workRepo() {
   const dir = join(root, repoName);
   execFileSync('git', ['init', '-q', '-b', 'main', dir]);
@@ -72,7 +72,7 @@ describe('local git folder', () => {
     expect(git(bare, 'show', 'main:intro.md')).toBe('Hello');
     expect(git(bare, 'log', '-1', '--format=%an <%ae> / %cn', 'main')).toBe('owner <owner@example.com> / Specforge');
 
-    // Разработчик пушит в bare-репозиторий из своего клона.
+    // A developer pushes to the bare repo from their clone.
     const clone = join(root, `${repoName}-clone`);
     execFileSync('git', ['clone', '-q', bare, clone]);
     commitFiles(clone, { 'intro.md': 'Hello from git\n', 'guide/setup.md': 'Setup\n' });
@@ -81,7 +81,7 @@ describe('local git folder', () => {
 
     const second = await s.sync();
     expect(second).toMatchObject({ imported: ['intro.md', 'guide/setup.md'], conflicts: [] });
-    // Папка guide без index.md: система дописывает его в ветку.
+    // Folder guide has no index.md: the system adds it to the branch.
     expect(second.pushed).toBe(1);
     expect(Object.keys(Object.fromEntries((await s.tree()).map((t) => [t.path, t]))).sort()).toEqual(['guide', 'guide/setup', 'intro']);
     expect(await s.status()).toMatchObject({ pendingChanges: 0, incomingCommits: 0 });
@@ -95,7 +95,7 @@ describe('local git folder', () => {
     await s.ownerApi.post(`${s.base}/nodes`, { parentId: null, kind: 'doc', name: 'Old', body: 'Remove me' });
     expect(await s.sync()).toMatchObject({ newFeatures: [], failedBranches: [] });
 
-    // Разработчик ведёт документацию в своей ветке: правка, новый документ в новой папке, удаление.
+    // A developer works on docs in their branch: an edit, a new doc in a new folder, a deletion.
     const clone = join(root, `${repoName}-clone`);
     execFileSync('git', ['clone', '-q', bare, clone]);
     git(clone, 'checkout', '-q', '-b', 'payments-spec');
@@ -111,14 +111,14 @@ describe('local git folder', () => {
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ title: 'payments-spec', status: 'draft', gitBranch: 'payments-spec', changeCount: 4 });
 
-    // Черновик содержит файлы ветки, main не тронут.
+    // The draft has the branch's files, main is untouched.
     const url = `${s.base}/changesets/${list[0]!.id}`;
     expect(((await s.ownerApi.get(`${url}/tree`)).json() as TreeNodeDto[]).map((t) => t.path).sort()).toEqual(['intro', 'payments', 'payments/refunds']);
     expect((await s.tree()).map((t) => t.path).sort()).toEqual(['intro', 'old']);
     const diff = (await s.ownerApi.get(`${url}/diff`)).json() as { newFile: string | null; oldFile: string | null }[];
     expect(diff.map((d) => d.newFile ?? d.oldFile).sort()).toEqual(['intro.md', 'old.md', 'payments/index.md', 'payments/refunds.md']);
 
-    // Повторная синхронизация второй фичи на ту же ветку не создаёт.
+    // Re-syncing doesn't create a second feature for the same branch.
     expect(await s.sync()).toMatchObject({ newFeatures: [], failedBranches: [] });
     expect((await s.ownerApi.get(`${s.base}/changesets`)).json()).toHaveLength(1);
   });
@@ -127,7 +127,7 @@ describe('local git folder', () => {
     const bare = join(root, repoName);
     execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
     const s = await setup();
-    // Выгрузка вручную: автосинхронизация выключена.
+    // Manual push: auto-sync is off.
     await s.ownerApi.patch(s.base, { autoSyncFeatures: false });
     const intro = (await s.ownerApi.post(`${s.base}/nodes`, { parentId: null, kind: 'doc', name: 'Intro', body: 'Hello' })).json() as DocDto;
     await s.sync();
@@ -144,21 +144,21 @@ describe('local git folder', () => {
     expect(git(bare, 'log', '-1', '--format=%s', 'refunds-api')).toBe('Feature: Refunds API');
     expect(git(bare, 'show', 'refunds-api:intro.md')).toBe('Hello, feature');
     expect(git(bare, 'show', 'refunds-api:refunds.md')).toBe('New doc');
-    // Ветка фичи выросла из main; сам main не тронут.
+    // The feature branch grew from main; main itself is untouched.
     expect(git(bare, 'merge-base', 'main', 'refunds-api')).toBe(git(bare, 'rev-parse', 'main'));
     expect(git(bare, 'show', 'main:intro.md')).toBe('Hello');
     expect(((await s.ownerApi.get(url)).json() as { gitBranch: string }).gitBranch).toBe('refunds-api');
 
-    // Повторная выгрузка без правок ничего не коммитит.
+    // Pushing again without edits commits nothing.
     expect((await s.ownerApi.post(`${url}/sync`)).json()).toMatchObject({ pushed: 0 });
 
-    // Сообщение коммитов фичи настраивается; $name — название фичи.
+    // Feature commit message is configurable; $name is the feature title.
     await s.ownerApi.patch(s.base, { featureCommitMessage: 'docs($name): update' });
     await s.ownerApi.post(`${url}/nodes`, { parentId: null, kind: 'doc', name: 'Extra', body: 'e' });
     await s.ownerApi.post(`${url}/sync`);
     expect(git(bare, 'log', '-1', '--format=%s', 'refunds-api')).toBe('docs(Refunds API): update');
 
-    // Фича с названием ветки по умолчанию не пишет в main.
+    // A feature named after the default branch doesn't write to main.
     const named = (await s.ownerApi.post(`${s.base}/changesets`, { title: 'Main' })).json() as { id: string };
     const namedUrl = `${s.base}/changesets/${named.id}`;
     await s.ownerApi.patch(`${namedUrl}/nodes/${intro.id}`, { baseVersionId: intro.versionId, body: 'Not main' });
@@ -180,7 +180,7 @@ describe('local git folder', () => {
     expect(done.statusCode, done.body).toBe(200);
     expect(done.json()).toMatchObject({ status: 'done', gitBranch: null, git: { deletedBranch: 'refunds-api', error: null, sync: { pushed: 1 } } });
     expect(git(bare, 'show', 'main:intro.md')).toBe('Hello, feature');
-    // Коммит в main называется по фиче.
+    // The commit to main is named after the feature.
     expect(git(bare, 'log', '-1', '--format=%s', 'main')).toBe('Refunds API');
     expect(git(bare, 'branch', '--list', 'refunds-api')).toBe('');
   });
@@ -198,7 +198,7 @@ describe('local git folder', () => {
       featureDoneCommitMessage: '$name',
     });
 
-    // Удаление фичи удаляет и её ветку.
+    // Deleting a feature also deletes its branch.
     const dropped = (await s.ownerApi.post(`${s.base}/changesets`, { title: 'Dropped' })).json() as { id: string; gitBranch: string };
     expect(dropped.gitBranch).toBe('dropped');
     expect((await s.ownerApi.delete(`${s.base}/changesets/${dropped.id}`)).statusCode).toBe(204);
@@ -207,17 +207,17 @@ describe('local git folder', () => {
     const settings = { createBranchOnCreate: false, deleteBranchOnDone: false, deleteBranchOnDelete: false, featureDoneCommitMessage: 'docs: $name done' };
     expect((await s.ownerApi.patch(s.base, settings)).json()).toMatchObject(settings);
 
-    // Ветка не создаётся вместе с фичей и не удаляется вместе с ней.
+    // The branch is not created with the feature and not deleted with it.
     const kept = (await s.ownerApi.post(`${s.base}/changesets`, { title: 'Kept' })).json() as { id: string; gitBranch: string | null };
     expect(kept.gitBranch).toBeNull();
     expect(git(bare, 'branch', '--list', 'kept')).toBe('');
-    // Ветку создаёт первая выгрузка (здесь — автосинхронизация правки).
+    // The first push creates the branch (here, auto-sync of an edit).
     await s.ownerApi.post(`${s.base}/changesets/${kept.id}/nodes`, { parentId: null, kind: 'doc', name: 'Kept', body: 'k' });
     expect(git(bare, 'show', 'kept:kept.md')).toBe('k');
     await s.ownerApi.delete(`${s.base}/changesets/${kept.id}`);
     expect(git(bare, 'branch', '--list', 'kept')).not.toBe('');
 
-    // Done: main уходит в git с настроенным сообщением, ветка фичи остаётся.
+    // Done: main goes to git with the configured message, the feature branch stays.
     const url = `${s.base}/changesets/${(await s.ownerApi.post(`${s.base}/changesets`, { title: 'Refunds API' })).json().id}`;
     await s.ownerApi.patch(`${url}/nodes/${intro.id}`, { baseVersionId: intro.versionId, body: 'Hello, feature' });
     const done = await s.ownerApi.post(`${url}/merge`);
@@ -248,7 +248,7 @@ describe('local git folder', () => {
     await s.ownerApi.post(`${s.base}/nodes`, { parentId: null, kind: 'doc', name: 'Intro', body: 'Hello' });
     await s.sync();
     const created = (await s.ownerApi.post(`${s.base}/changesets`, { title: 'Refunds API' })).json() as { id: string; gitBranch: string; gitState: string };
-    // Ветка создаётся вместе с фичей, ещё без выгрузки.
+    // The branch is created with the feature, before any push.
     expect(created).toMatchObject({ gitBranch: 'refunds-api', gitState: 'synced' });
     expect(git(bare, 'rev-parse', 'refunds-api')).toBe(git(bare, 'rev-parse', 'main'));
     const url = `${s.base}/changesets/${created.id}`;
@@ -259,7 +259,7 @@ describe('local git folder', () => {
     expect(git(bare, 'branch', '--list', 'refunds-api')).toBe('');
     expect(git(bare, 'rev-parse', 'payments-api')).toBe(git(bare, 'rev-parse', 'main'));
 
-    // Имя занято другой веткой: фича переименовывается, ветка остаётся прежней.
+    // Name taken by another branch: the feature is renamed, the branch stays the same.
     git(bare, 'branch', 'cards-api', 'main');
     const taken = await s.ownerApi.patch(url, { title: 'Cards API' });
     expect(taken.statusCode, taken.body).toBe(200);
@@ -276,13 +276,13 @@ describe('local git folder', () => {
     const created = (await s.ownerApi.post(`${s.base}/changesets`, { title: 'Refunds API' })).json() as { id: string };
     const url = `${s.base}/changesets/${created.id}`;
 
-    // Включено по умолчанию.
+    // On by default.
     expect(((await s.ownerApi.get(s.base)).json() as { autoSyncFeatures: boolean }).autoSyncFeatures).toBe(true);
     await s.ownerApi.post(`${url}/nodes`, { parentId: null, kind: 'doc', name: 'Refunds', body: 'New doc' });
     expect(git(bare, 'show', 'refunds-api:refunds.md')).toBe('New doc');
     expect(((await s.ownerApi.get(url)).json() as { gitState: string }).gitState).toBe('synced');
 
-    // Выключено: правка остаётся только в черновике, фича показывает «has changes».
+    // Off: the edit stays only in the draft, the feature shows "has changes".
     expect((await s.ownerApi.patch(s.base, { autoSyncFeatures: false })).json()).toMatchObject({ autoSyncFeatures: false });
     await s.ownerApi.post(`${url}/nodes`, { parentId: null, kind: 'doc', name: 'Manual', body: 'm' });
     expect(() => git(bare, 'show', 'refunds-api:manual.md')).toThrow();
@@ -301,7 +301,7 @@ describe('local git folder', () => {
     await s.ownerApi.post(`${url}/nodes`, { parentId: null, kind: 'doc', name: 'Refunds', body: 'New doc' });
     expect(await state()).toMatchObject({ gitState: 'synced', branchAhead: false });
 
-    // Коммит прямо в ветку фичи, мимо Specforge: правка refunds.md и новый файл.
+    // A commit straight to the feature branch, bypassing Specforge: an edit to refunds.md and a new file.
     const head = git(bare, 'rev-parse', 'refunds-api');
     const blob = (text: string) => execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: bare, env: ENV, encoding: 'utf8', input: text }).trim();
     const entries = git(bare, 'ls-tree', head)
@@ -315,7 +315,7 @@ describe('local git folder', () => {
     const list = (await s.ownerApi.get(`${s.base}/changesets`)).json() as { id: string; branchAhead: boolean }[];
     expect(list.find((f) => f.id === created.id)!.branchAhead).toBe(true);
 
-    // Автовыгрузка не трогает ветку с чужим коммитом; ручной Sync сначала забирает его в черновик, потом выгружает остальное.
+    // Auto-push leaves a branch with a foreign commit alone; manual Sync first pulls it into the draft, then pushes the rest.
     await s.ownerApi.post(`${url}/nodes`, { parentId: null, kind: 'doc', name: 'More', body: 'm' });
     expect(git(bare, 'rev-parse', 'refunds-api')).toBe(next);
     const synced = await s.ownerApi.post(`${url}/sync`);
@@ -323,7 +323,7 @@ describe('local git folder', () => {
     expect(synced.json()).toMatchObject({ pulled: 2, pushed: 1 });
     expect(await state()).toMatchObject({ gitState: 'synced', branchAhead: false });
     expect(git(bare, 'show', 'refunds-api:more.md')).toBe('m');
-    // Файлы git остались в ветке и появились в черновике.
+    // The git files stayed in the branch and appeared in the draft.
     expect(git(bare, 'show', 'refunds-api:refunds.md')).toBe('Edited in git');
     const tree2 = (await s.ownerApi.get(`${url}/tree`)).json() as { path: string }[];
     expect(tree2.map((n) => n.path)).toEqual(expect.arrayContaining(['git-doc', 'refunds', 'more']));
@@ -405,7 +405,7 @@ describe('local git folder', () => {
     expect((await s.ownerApi.patch(s.base, { localRepoPath: '../etc' })).statusCode).toBe(400);
     expect((await s.ownerApi.patch(s.base, { localRepoPath: '/etc' })).statusCode).toBe(400);
     expect((await s.ownerApi.patch(s.base, { localRepoPath: 'other' })).statusCode).toBe(403);
-    // Тот же путь владелец может прислать вместе с другими полями.
+    // The owner can send the same path along with other fields.
     expect((await s.ownerApi.patch(s.base, { localRepoPath: repoName, name: 'Renamed' })).statusCode).toBe(200);
 
     expect((await s.admin.patch(s.base, { localRepoPath: 'missing' })).statusCode).toBe(200);
@@ -423,7 +423,7 @@ describe('local git folder', () => {
     execFileSync('git', ['init', '-q', '--bare', '-b', 'main', join(root, other)]);
     await s.admin.patch(s.base, { localRepoPath: other });
     expect((await s.status()).lastSyncedSha).toBeNull();
-    // Новый пустой репозиторий получает всё дерево.
+    // A new empty repo receives the whole tree.
     expect((await s.sync()).pushed).toBe(1);
     expect(git(join(root, other), 'show', 'main:a.md')).toBe('a');
   });

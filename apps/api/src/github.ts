@@ -1,9 +1,9 @@
 import { conflict, HttpError } from './errors.js';
 import type { CommitAction, CommitInput, CompareDiff, DocsRepo } from './sync/repo.js';
 
-// Минимальный клиент GitHub REST API с токеном проекта (classic или fine-grained).
+// Minimal GitHub REST API client using the project token (classic or fine-grained).
 
-// API github.com — api.github.com, у GitHub Enterprise Server — <адрес>/api/v3.
+// API for github.com is api.github.com, for GitHub Enterprise Server it is <url>/api/v3.
 export const githubApiUrl = (webUrl: string) => (new URL(webUrl).host === 'github.com' ? 'https://api.github.com' : `${webUrl}/api/v3`);
 export type GithubUser = { id: number; login: string; name: string | null; html_url: string };
 
@@ -28,7 +28,7 @@ async function call(apiUrl: string, token: string, method: string, path: string,
   } catch {
     throw new HttpError(502, 'github_unreachable', `Can't reach GitHub at ${apiUrl}`);
   }
-  // Текст файла отдаётся как есть: разбирать его как JSON нельзя.
+  // File text is returned as is: it must not be parsed as JSON.
   const text = await res.text();
   return { status: res.status, text, headers: res.headers, json: <T>() => JSON.parse(text) as T };
 }
@@ -52,7 +52,7 @@ function fail(r: Reply, what: string): never {
   throw new HttpError(502, 'github_error', `GitHub couldn't ${what} (${r.status}${detail ? `: ${detail}` : ''})`);
 }
 
-// Проверяет токен: владелец, scopes (только у classic-токенов) и срок действия, если он задан.
+// Checks the token: owner, scopes (classic tokens only) and expiry, if set.
 export async function inspectGithubToken(apiUrl: string, token: string) {
   const me = await call(apiUrl, token, 'GET', '/user');
   if (me.status === 401 || me.status === 403) {
@@ -69,7 +69,7 @@ export async function inspectGithubToken(apiUrl: string, token: string) {
   };
 }
 
-// Путь в URL: сегменты кодируются, «/» между ними остаются.
+// Path in a URL: segments are encoded, "/" between them stays.
 const encodePath = (p: string) => p.split('/').map(encodeURIComponent).join('/');
 
 type Commit = { id: string; url: string | null };
@@ -88,14 +88,14 @@ function treeEntries(actions: CommitAction[]): TreeEntry[] {
   return entries;
 }
 
-// Репозиторий GitHub «owner/name». Коммит собирается через Git Data API: дерево поверх прежнего, коммит,
-// перевод ветки без force — если кто-то успел запушить, коммит не ляжет поверх чужого.
+// GitHub repo "owner/name". A commit is built via the Git Data API: a tree on top of the previous one, a commit,
+// a branch update without force, so if someone pushed meanwhile, the commit won't land on top of theirs.
 export function githubRepo(apiUrl: string, token: string, fullName: string): DocsRepo {
   const repo = `/repos/${encodePath(fullName)}`;
   const get = (path: string, accept?: string) => call(apiUrl, token, 'GET', `${repo}${path}`, undefined, accept);
   const post = (path: string, payload: unknown) => call(apiUrl, token, 'POST', `${repo}${path}`, payload);
 
-  // Файлы дерева коммита: путь → SHA блоба.
+  // Commit tree files: path -> blob SHA.
   async function tree(ref: string) {
     const r = await get(`/git/trees/${encodeURIComponent(ref)}?recursive=1`);
     if (r.status !== 200) fail(r, 'list repository files');
@@ -106,10 +106,10 @@ export function githubRepo(apiUrl: string, token: string, fullName: string): Doc
 
   async function branchHead(branch: string): Promise<string | null> {
     const r = await get(`/git/ref/heads/${encodePath(branch)}`);
-    // 409 — в репозитории нет ни одного коммита.
+    // 409: the repo has no commits.
     if (r.status === 409) return null;
     if (r.status === 404) {
-      // Отличаем «нет ветки» от «нет репозитория»: репозиторий без доступа тоже отвечает 404.
+      // Tell "no branch" from "no repo": a repo without access also returns 404.
       const found = await call(apiUrl, token, 'GET', repo);
       if (found.status !== 200) fail(found, `open repository ${fullName}`);
       return null;
@@ -118,7 +118,7 @@ export function githubRepo(apiUrl: string, token: string, fullName: string): Doc
     return r.json<{ object: { sha: string } }>().object.sha;
   }
 
-  // Пустой репозиторий Git Data API не принимает: первый файл создаётся через Contents API, остальное — коммитом поверх.
+  // The Git Data API rejects an empty repo: the first file is created via the Contents API, the rest as a commit on top.
   async function bootstrap(input: CommitInput): Promise<Commit> {
     const first = input.actions.findIndex((a) => a.action !== 'delete');
     if (first < 0) throw new HttpError(400, 'nothing_to_commit', 'Nothing to commit to an empty repository');
@@ -136,7 +136,7 @@ export function githubRepo(apiUrl: string, token: string, fullName: string): Doc
     return commitOnto(input, rest, commit.sha);
   }
 
-  // head — вершина ветки (null — ветки нет); base — коммит, поверх которого строится новый: head или начало новой ветки.
+  // head: branch head (null: no branch); base: the commit the new one is built on, head or the start of a new branch.
   async function commitOnto(input: CommitInput, actions: CommitAction[], head: string | null, base: string | null = head): Promise<Commit> {
     let baseTree: string | undefined;
     if (base) {
@@ -190,7 +190,7 @@ export function githubRepo(apiUrl: string, token: string, fullName: string): Doc
       return r.text;
     },
 
-    // Число коммитов — из compare, файлы — прямым сравнением деревьев: compare отдаёт не больше 300 файлов.
+    // Commit count from compare, files by direct tree comparison: compare returns at most 300 files.
     async compare(from, to) {
       const r = await get(`/compare/${encodeURIComponent(from)}...${encodeURIComponent(to)}?per_page=1`);
       if (r.status !== 200) fail(r, 'compare commits');
@@ -211,14 +211,14 @@ export function githubRepo(apiUrl: string, token: string, fullName: string): Doc
     async createBranch(branch, from) {
       if (await branchHead(branch)) return;
       const r = await post('/git/refs', { ref: `refs/heads/${branch}`, sha: from });
-      // 422 — ветку успели создать.
+      // 422: the branch was already created.
       if (r.status !== 201 && r.status !== 422) fail(r, `create branch ${branch}`);
     },
 
     async deleteBranch(branch) {
       if (!(await branchHead(branch))) return;
       const r = await call(apiUrl, token, 'DELETE', `${repo}/git/refs/heads/${encodePath(branch)}`);
-      // 422 — ветку успели удалить.
+      // 422: the branch was already deleted.
       if (r.status !== 204 && r.status !== 422) fail(r, `delete branch ${branch}`);
     },
   };

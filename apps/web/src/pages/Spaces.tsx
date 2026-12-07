@@ -13,7 +13,7 @@ export function SpacesPage() {
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
 
-  // Ролей нет: каждый видит все проекты.
+  // No roles: everyone sees all projects.
   const all = spaces.data ?? [];
   const q = query.trim().toLowerCase();
   const shown = all.filter((s) => !q || s.name.toLowerCase().includes(q) || s.slug.includes(q));
@@ -59,10 +59,10 @@ export function SpacesPage() {
   );
 }
 
-// Адрес репозитория без схемы: «gitlab.company.com/docs/payments».
+// Repository address without the scheme: "gitlab.company.com/docs/payments".
 const repoLabel = (url: string) => url.replace(/^[a-z+]+:\/\//, '').replace(/^git@([^:]+):/, '$1/').replace(/\.git$/, '');
 
-// Что показать о репозитории: Git URL, а без него — репозиторий GitHub или папка на сервере.
+// What to show about the repository: the Git URL, or without it, the GitHub repository or server folder.
 const repoOf = (s: SpaceCardDto) =>
   s.gitUrl ? repoLabel(s.gitUrl) : s.gitProvider === 'github' ? s.githubRepo : s.gitProvider === 'local' ? s.localRepoPath : null;
 
@@ -109,7 +109,7 @@ function CreateSpaceDialog({ onClose }: { onClose: () => void }) {
   const [integration, setIntegration] = useState(EMPTY_INTEGRATION);
 
   const create = useMutation({
-    // Папку на сервере указывает только администратор.
+    // Only an admin sets the server folder.
     mutationFn: () => api.post<SpaceDto>('/spaces', { name, slug, gitUrl: gitUrl || null, ...integrationBody(integration, isAdmin) }),
     onSuccess: (created) => {
       queryClient.invalidateQueries({ queryKey: ['spaces'] });

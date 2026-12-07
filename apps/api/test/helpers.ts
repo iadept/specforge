@@ -21,8 +21,8 @@ export const testConfig: Config = {
 
 export const PASSWORD = 'correct-horse-1';
 
-// Поднимает приложение на тестовой БД и чистит таблицы перед каждым тестом.
-// overrides вычисляется в beforeAll, поэтому может ссылаться на то, что поднято раньше (поддельный GitLab).
+// Starts the app on the test DB and clears tables before each test.
+// overrides is evaluated in beforeAll, so it can refer to things started earlier (fake GitLab).
 export function setupApp(overrides: () => Partial<Config> = () => ({})) {
   const ctx = {} as { app: FastifyInstance; db: Db };
   let close: () => Promise<void>;
@@ -79,7 +79,7 @@ export async function login(app: FastifyInstance, email: string, password = PASS
   return sessionCookie(res);
 }
 
-// Клиент с cookie сессии для app.inject.
+// Client with a session cookie for app.inject.
 export function client(app: FastifyInstance, token: string) {
   const request = (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, payload?: unknown) =>
     app.inject({ method, url, payload: payload as object, cookies: { [SESSION_COOKIE]: token } });

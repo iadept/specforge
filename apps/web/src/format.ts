@@ -1,4 +1,4 @@
-// Даты в интерфейсе всегда по-английски, независимо от языка браузера.
+// Dates in the UI are always in English, regardless of the browser language.
 export const formatDate = (iso: string) =>
   new Date(iso).toLocaleString('en-US', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
@@ -6,7 +6,7 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-// «10 min ago», «yesterday», «2 weeks ago»; старше года — дата.
+// "10 min ago", "yesterday", "2 weeks ago"; older than a year shows the date.
 export function formatRelative(iso: string, now = Date.now()) {
   const date = new Date(iso);
   const ago = now - date.getTime();

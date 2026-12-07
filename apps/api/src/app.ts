@@ -31,7 +31,7 @@ declare module 'fastify' {
     config: Config;
   }
   interface FastifyRequest {
-    // impersonator — администратор, вошедший под пользователем через «Log in as».
+    // impersonator is the admin logged in as the user via "Log in as".
     auth: { sessionId: string; token: string; user: typeof user.$inferSelect; impersonator: typeof user.$inferSelect | null } | null;
   }
 }
@@ -50,19 +50,19 @@ export async function buildApp(opts: { db: Db; config: Config; logger?: FastifyS
     if (!token) return;
     const found = await findSessionUser(app.db, token);
     if (!found || found.user.status !== 'active') return;
-    // Вход «под пользователем» действует, только пока вошедший остаётся активным администратором.
+    // Logging in as a user works only while the impersonator stays an active admin.
     const imp = found.impersonator;
     if (imp && (!imp.isAdmin || imp.status !== 'active')) return;
     request.auth = { sessionId: found.sessionId, token, user: found.user, impersonator: imp };
   });
 
-  // Проект в адресе — по slug или по id: /api/spaces/payments/tree = /api/spaces/<uuid>/tree.
-  // Slug подменяется на id до обработчиков, поэтому дальше маршруты работают только с id.
+  // Project in the URL is a slug or id: /api/spaces/payments/tree = /api/spaces/<uuid>/tree.
+  // The slug is replaced with the id before handlers, so routes only deal with ids.
   app.addHook('preValidation', async (request) => {
     if (!request.routeOptions.url?.startsWith('/api/spaces/:id')) return;
     const params = request.params as { id?: string };
     if (!params.id || UUID.test(params.id)) return;
-    // Без входа не подсказываем, какие slug существуют.
+    // Without login, don't reveal which slugs exist.
     if (!request.auth) throw unauthorized();
     const [found] = await app.db.select({ id: space.id }).from(space).where(eq(space.slug, params.id)).limit(1);
     if (!found) throw notFound('Project not found');
@@ -101,11 +101,11 @@ export async function buildApp(opts: { db: Db; config: Config; logger?: FastifyS
     { prefix: '/api' },
   );
 
-  // MCP-сервер и вход для него живут вне /api: /mcp, /oauth/*, /.well-known/*.
+  // The MCP server and its login live outside /api: /mcp, /oauth/*, /.well-known/*.
   await app.register(mcpRoutes);
   await app.register(oauthRoutes);
 
-  // В продакшене API отдаёт собранный фронтенд; маршруты SPA ведут на index.html.
+  // In production the API serves the built frontend; SPA routes fall back to index.html.
   const webDist = findUp('apps/web/dist');
   if (webDist) {
     await app.register(fastifyStatic, { root: webDist });

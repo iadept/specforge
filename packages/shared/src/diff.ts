@@ -1,8 +1,8 @@
-// Построчный дифф (алгоритм Майерса) для просмотра правок фичи (Figma: DiffLine).
+// Line diff (Myers algorithm) for viewing feature edits (Figma: DiffLine).
 
 export type DiffOp = 'context' | 'add' | 'remove';
 export type DiffLine = { op: DiffOp; text: string; oldNo: number | null; newNo: number | null };
-// Кусок диффа с контекстом вокруг правок; между кусками — пропущенные неизменные строки.
+// A diff hunk with context around edits; skipped unchanged lines lie between hunks.
 export type DiffHunk = { lines: DiffLine[]; skippedBefore: number };
 
 export const splitLines = (text: string) => (text === '' ? [] : text.replace(/\n$/, '').split('\n'));
@@ -32,7 +32,7 @@ export function diffLines(oldText: string, newText: string): DiffLine[] {
     }
   }
 
-  // Обратный проход по сохранённым шагам даёт путь правок с конца.
+  // Walking back over the saved steps yields the edit path from the end.
   const ops: { op: DiffOp; text: string }[] = [];
   let x = n;
   let y = m;
@@ -71,7 +71,7 @@ export const diffStats = (lines: DiffLine[]) => ({
   removed: lines.filter((l) => l.op === 'remove').length,
 });
 
-// Правки с context строками вокруг; длинные неизменные участки сворачиваются.
+// Edits with context lines around them; long unchanged stretches are collapsed.
 export function diffHunks(lines: DiffLine[], context = 3): DiffHunk[] {
   const keep = lines.map(() => false);
   lines.forEach((l, i) => {
@@ -97,7 +97,7 @@ export function diffHunks(lines: DiffLine[], context = 3): DiffHunk[] {
   return hunks;
 }
 
-// Замена участка base[start, end) строками lines.
+// Replace the range base[start, end) with lines.
 type Edit = { start: number; end: number; lines: string[] };
 
 function editsOf(base: string, other: string): Edit[] {
@@ -132,8 +132,8 @@ const applyEdits = (base: string[], start: number, end: number, edits: Edit[]) =
   return [...out, ...base.slice(at, end)];
 };
 
-// Трёхстороннее слияние по строкам (как diff3): правки обеих сторон относительно base.
-// Пересекающиеся или соседние правки, давшие разный текст, — конфликт: такие места решает человек.
+// Three-way line merge (like diff3): edits from both sides relative to base.
+// Overlapping or adjacent edits with different text are a conflict: a human resolves those.
 export function merge3(base: string, ours: string, theirs: string): { ok: true; text: string } | { ok: false; conflicts: number } {
   if (ours === theirs) return { ok: true, text: ours };
   if (base === ours) return { ok: true, text: theirs };
@@ -147,7 +147,7 @@ export function merge3(base: string, ours: string, theirs: string): { ok: true; 
   let at = 0;
   let conflicts = 0;
   for (let i = 0; i < all.length; ) {
-    // Группа правок, задевающих один участок base.
+    // Group of edits touching the same range of base.
     const group = [all[i]!];
     let end = all[i]!.end;
     for (i++; i < all.length && all[i]!.start <= end; i++) {

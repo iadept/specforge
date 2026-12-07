@@ -115,7 +115,7 @@ describe('editing', () => {
     await s.create({ parentId: inner.id, kind: 'doc', name: 'Leaf' });
     await s.create({ parentId: to.id, kind: 'doc', name: 'Inner' });
 
-    // В целевой папке уже есть такое имя — 409; в себя и в документ переносить нельзя — 400.
+    // Name already in the target folder: 409; moving into itself or into a doc: 400.
     const move = (n: DocDto, parentId: string | null) => s.ownerApi.patch(`${s.base}/nodes/${n.id}`, { baseVersionId: n.versionId, parentId });
     expect((await move(inner, to.id)).statusCode).toBe(409);
     expect((await move(from, inner.id)).statusCode).toBe(400);
@@ -158,7 +158,7 @@ describe('access', () => {
     const doc = await s.create({ parentId: null, kind: 'doc', name: 'Оплата по СБП' });
     expect(doc).toMatchObject({ slug: 'oplata-po-sbp', path: 'oplata-po-sbp' });
     expect(doc).not.toHaveProperty('title');
-    // То же имя ещё раз — суффикс; явно заданный занятый slug — ошибка.
+    // Same name again gets a suffix; an explicitly set taken slug is an error.
     expect((await s.create({ parentId: null, kind: 'doc', name: 'Оплата по СБП' })).slug).toBe('oplata-po-sbp-2');
     expect((await s.ownerApi.post(`${s.base}/nodes`, { parentId: null, kind: 'doc', slug: 'oplata-po-sbp' })).json().error).toBe('slug_taken');
     expect((await s.ownerApi.post(`${s.base}/nodes`, { parentId: null, kind: 'doc' })).statusCode).toBe(400);

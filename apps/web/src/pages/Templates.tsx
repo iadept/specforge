@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import { api } from '../api';
 import { formatRelative } from '../format';
 
-// Шаблоны всех проектов (пункт Template в меню настроек). Правятся в настройках своего проекта.
+// Templates of all projects (the Template item in the settings menu). Edited in each project's settings.
 export function TemplatesPage() {
   const templates = useQuery({ queryKey: ['templates'], queryFn: () => api.get<TemplateListItemDto[]>('/templates') });
 

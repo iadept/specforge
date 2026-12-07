@@ -11,7 +11,7 @@ import { encryptSecret } from '../secrets.js';
 
 const spaceParams = z.object({ id: z.string().uuid() });
 
-// Проверяет токен на хостинге проекта: чей он, scopes и срок, если хостинг их сообщает.
+// Checks the token on the project's hosting: owner, scopes and expiry, if the hosting reports them.
 async function inspect(s: typeof space.$inferSelect, token: string) {
   const host = gitHostUrl(s.gitProvider, s.gitHostUrl)!;
   if (s.gitProvider === 'github') {
@@ -29,8 +29,8 @@ async function inspect(s: typeof space.$inferSelect, token: string) {
   };
 }
 
-// Токен доступа проекта к GitLab или GitHub: им синхронизация читает и пишет репозиторий.
-// Сведения о нём (не сам токен) видят и меняют все пользователи.
+// Project access token for GitLab or GitHub: sync uses it to read and write the repo.
+// Its details (not the token itself) are visible to and editable by all users.
 export const gitTokenRoutes: FastifyPluginAsync = async (app) => {
   const status = async (s: typeof space.$inferSelect): Promise<GitTokenStatusDto> => {
     const [found] = await app.db
@@ -60,7 +60,7 @@ export const gitTokenRoutes: FastifyPluginAsync = async (app) => {
     return status(await requireSpace(request, id));
   });
 
-  // Токен сначала проверяется на хостинге проекта, затем сохраняется зашифрованным вместо прежнего.
+  // The token is first checked on the project's hosting, then saved encrypted, replacing the previous one.
   app.put('/spaces/:id/git-token', async (request) => {
     const { id } = spaceParams.parse(request.params);
     const s = await requireSpace(request, id);

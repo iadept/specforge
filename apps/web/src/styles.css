@@ -1,4 +1,4 @@
-/* Токены дизайн-системы Specforge (Figma: коллекции Color, Dimension и стили текста). */
+/* Specforge design system tokens (Figma: Color and Dimension collections and text styles). */
 :root {
   color-scheme: light;
 
@@ -53,7 +53,7 @@
   --font-code: 'JetBrains Mono Variable', ui-monospace, monospace;
 }
 
-/* Тёмная тема: data-theme ставит theme.ts по выбору в профиле или по настройке ОС. */
+/* Dark theme: theme.ts sets data-theme from the profile choice or the OS setting. */
 :root[data-theme='dark'] {
   color-scheme: dark;
   --bg: #101514;
@@ -80,7 +80,7 @@
   --on-removed: #2a0b08;
 }
 
-/* Типографика: ui-body по умолчанию. */
+/* Typography: ui-body by default. */
 :root {
   font-family: var(--font-ui);
   font-size: 14px;
@@ -125,7 +125,7 @@ pre {
   line-height: 20px;
 }
 
-/* Верхняя панель (Figma: Topbar) */
+/* Top bar (Figma: Topbar) */
 .topbar {
   position: sticky;
   top: 0;
@@ -154,7 +154,7 @@ pre {
   line-height: 24px;
   font-weight: 600;
 }
-/* Хлебные крошки в верхней панели: Projects / проект ▾ / фича ▾ */
+/* Breadcrumbs in the top bar: Projects / project ▾ / feature ▾ */
 .topnav {
   display: flex;
   align-items: center;
@@ -229,7 +229,7 @@ button.avatar-button {
   border-radius: var(--radius-full);
 }
 
-/* Выпадающее меню */
+/* Dropdown menu */
 .menu {
   position: absolute;
   top: calc(100% + var(--space-1));
@@ -316,7 +316,7 @@ button.menu-item[aria-checked='true'] {
   padding: var(--space-6);
 }
 
-/* Поверхности */
+/* Surfaces */
 .card {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -341,7 +341,7 @@ button.menu-item[aria-checked='true'] {
   box-shadow: var(--shadow-sm);
 }
 
-/* Формы и контролы */
+/* Forms and controls */
 form.stack {
   display: flex;
   flex-direction: column;
@@ -380,7 +380,7 @@ button {
 input::placeholder {
   color: var(--ink-muted);
 }
-/* select выглядит как текстовое поле: без системного оформления, стрелка — Icon/chevron-down цвета ink-muted */
+/* select looks like a text field: no native styling, the arrow is Icon/chevron-down in ink-muted */
 select {
   appearance: none;
   padding-right: calc(var(--space-2) + 16px + var(--space-2));
@@ -439,7 +439,7 @@ button:disabled {
   opacity: 0.5;
   cursor: default;
 }
-/* Ссылка в виде кнопки: те же размеры и цвета, что у button. */
+/* Link styled as a button: same sizes and colors as button. */
 a.button {
   display: inline-flex;
   align-items: center;
@@ -467,7 +467,7 @@ a.button.secondary:hover {
   filter: none;
   background: var(--surface-hover);
 }
-/* Компактные кнопки в панелях и строках */
+/* Compact buttons in toolbars and rows */
 button.small,
 a.button.small {
   min-height: var(--control-height-sm);
@@ -509,7 +509,7 @@ button.icon-button:hover:not(:disabled) {
   color: var(--ink);
   background: var(--surface-hover);
 }
-/* Вкладки: активная — на подложке patina-soft */
+/* Tabs: the active one sits on a patina-soft background */
 .tabs {
   display: inline-flex;
   gap: 2px;
@@ -542,7 +542,7 @@ a.tab {
   background: var(--patina-soft);
 }
 
-/* Таблицы */
+/* Tables */
 table {
   width: 100%;
   border-collapse: collapse;
@@ -565,7 +565,7 @@ tbody tr:hover {
   background: var(--surface-hover);
 }
 
-/* Текст и статусы */
+/* Text and statuses */
 .muted {
   color: var(--ink-muted);
   font-size: 13px;
@@ -599,7 +599,7 @@ code {
   overflow-wrap: anywhere;
 }
 
-/* Рабочее место проекта (Figma: Body): боковая панель во всю высоту слева, рабочая область справа */
+/* Project workspace (Figma: Body): full-height sidebar on the left, workspace on the right */
 .workspace {
   display: grid;
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
@@ -650,7 +650,7 @@ code {
   padding: var(--space-1) var(--space-2);
 }
 
-/* Дерево документов (Figma: TreeRow) */
+/* Document tree (Figma: TreeRow) */
 .tree {
   display: flex;
   flex-direction: column;
@@ -679,7 +679,7 @@ code {
 .tree-row:has(.tree-link.active) {
   background: var(--patina-soft);
 }
-/* Куда упадёт перетаскиваемый узел: папка или всё дерево (корень) */
+/* Where the dragged node will drop: a folder or the whole tree (root) */
 .tree-row.drop-target,
 .sidebar-group.drop-root {
   outline: 1px solid var(--patina);
@@ -737,7 +737,7 @@ code {
 .tree-link.active {
   font-weight: 500;
 }
-/* Кнопки «новый документ» и «новая папка» видны при наведении на строку и с клавиатуры */
+/* "New document" and "new folder" buttons show on row hover and with the keyboard */
 .tree-actions {
   display: none;
   flex: none;
@@ -755,7 +755,7 @@ code {
 .sidebar-group-header .actions {
   gap: 2px;
 }
-/* Панель форматирования над визуальным редактором */
+/* Formatting toolbar above the visual editor */
 .editor-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -764,7 +764,7 @@ code {
   padding: 0 var(--space-1) var(--space-1);
   border-bottom: 1px solid var(--line);
 }
-/* При редактировании документа панель прилипает под шапкой документа; высоту шапки сообщает DocHeader */
+/* When editing a document the toolbar sticks below the document header; DocHeader reports the header height */
 .doc.editing .editor-toolbar {
   position: sticky;
   top: calc(var(--topbar-height) + var(--doc-header-height, 37px));
@@ -809,7 +809,7 @@ code {
   gap: var(--space-2);
   margin: var(--space-1) var(--space-1) var(--space-2) var(--space-6);
 }
-/* Знак правки узла в черновике (Figma: ChangeMark) */
+/* Node change mark in a draft (Figma: ChangeMark) */
 .change-mark {
   display: inline-flex;
   justify-content: center;
@@ -838,7 +838,7 @@ code {
   gap: var(--space-1);
 }
 
-/* Черновики в боковой панели */
+/* Drafts in the sidebar */
 button.draft-item {
   display: flex;
   flex-direction: column;
@@ -881,12 +881,12 @@ button.draft-item.active {
   white-space: nowrap;
 }
 
-/* Шапка документа: одна строка — путь папок, вкладки и действия (Figma: Doc header) */
+/* Document header: one row with the folder path, tabs and actions (Figma: Doc header) */
 .doc-header {
   position: sticky;
   top: var(--topbar-height);
   z-index: 5;
-  /* Те же поля и ритм, что у шапки страницы фичи (.panel-page / .panel-header) */
+  /* Same padding and rhythm as the feature page header (.panel-page / .panel-header) */
   padding: var(--space-6) var(--space-12) 0;
   background: var(--surface);
   border-bottom: 1px solid var(--line);
@@ -897,18 +897,18 @@ button.draft-item.active {
   gap: var(--space-4);
   margin-bottom: var(--space-6);
 }
-/* Без вкладок (редактор) под заголовком только небольшой зазор до панели форматирования */
+/* Without tabs (editor) only a small gap below the title before the formatting toolbar */
 .doc-header:not(:has(> .nav-tabs)) .doc-header-row {
   margin-bottom: var(--space-3);
 }
 .doc-title {
   margin: 0;
 }
-/* Папки в заголовке приглушены, имя документа — основным цветом */
+/* Folders in the title are muted, the document name uses the main color */
 .doc-title .crumb {
   font-weight: 500;
 }
-/* Подчёркивание активного таба сливается с нижней границей шапки */
+/* The active tab underline merges with the header's bottom border */
 .doc-header > .nav-tabs {
   margin-bottom: -1px;
 }
@@ -930,7 +930,7 @@ a.crumb:hover {
   color: var(--ink);
 }
 
-/* Вкладки с подчёркиванием (Figma: Tab) */
+/* Underlined tabs (Figma: Tab) */
 .nav-tabs {
   display: flex;
   align-self: stretch;
@@ -971,15 +971,15 @@ button.nav-tab:hover:not(:disabled) {
   border-radius: var(--radius-full);
 }
 
-/* Документ на поверхности рабочей области (Figma: Doc, колонка 680px) */
+/* Document on the workspace surface (Figma: Doc, 680px column) */
 .doc {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
   padding: var(--space-6) var(--space-12) var(--space-12);
 }
-/* Слева от текста редактор Crepe показывает кнопки блока («+» и перетаскивание, ~76px):
-   при правке поле шире, чтобы они не наезжали на дерево документов. */
+/* Left of the text the Crepe editor shows block buttons ("+" and drag, ~76px):
+   when editing the field is wider so they don't overlap the document tree. */
 .doc-column {
   display: flex;
   flex-direction: column;
@@ -1017,7 +1017,7 @@ button.nav-tab:hover:not(:disabled) {
   padding: 0 0 var(--space-8);
   line-height: 22px;
 }
-/* Типографика документа в редакторе та же, что при просмотре */
+/* Document typography in the editor is the same as in view mode */
 .visual-editor .milkdown .ProseMirror h1,
 .visual-editor .milkdown .ProseMirror h2,
 .visual-editor .milkdown .ProseMirror h3 {
@@ -1074,7 +1074,7 @@ button.nav-tab:hover:not(:disabled) {
   background: color-mix(in srgb, var(--surface-hover) 50%, transparent);
 }
 
-/* Поля документа: 48px на широком экране, 24px на узком */
+/* Document padding: 48px on a wide screen, 24px on a narrow one */
 @media (max-width: 1199px) {
   .doc,
   .doc-header {
@@ -1083,7 +1083,7 @@ button.nav-tab:hover:not(:disabled) {
   }
 }
 
-/* Обзор и настройки проекта */
+/* Project overview and settings */
 .panel-page {
   max-width: none;
   margin: 0;
@@ -1099,7 +1099,7 @@ button.nav-tab:hover:not(:disabled) {
 .panel-header h1 {
   margin: 0;
 }
-/* Заголовок и статус: статус по центру первой строки заголовка, даже если он переносится */
+/* Title and status: the status is centered on the title's first line, even if it wraps */
 .panel-title {
   display: flex;
   align-items: flex-start;
@@ -1107,7 +1107,7 @@ button.nav-tab:hover:not(:disabled) {
   min-width: 0;
 }
 .panel-title .status-pill {
-  margin-top: 3px; /* (line-height h1 28px − высота pill 22px) / 2 */
+  margin-top: 3px; /* (h1 line-height 28px − pill height 22px) / 2 */
 }
 .panel-page .card {
   padding: var(--space-6);
@@ -1126,7 +1126,7 @@ td.fit {
   white-space: nowrap;
 }
 
-/* Markdown-документ: шрифт Literata */
+/* Markdown document: Literata font */
 .markdown {
   overflow-wrap: break-word;
   font-family: var(--font-doc);
@@ -1195,7 +1195,7 @@ td.fit {
   max-width: 100%;
 }
 
-/* Ссылка на несуществующий документ */
+/* Link to a nonexistent document */
 .broken-link {
   color: var(--danger);
   text-decoration: underline wavy;
@@ -1203,7 +1203,7 @@ td.fit {
   cursor: help;
 }
 
-/* Диалоги */
+/* Dialogs */
 .dialog-backdrop {
   position: fixed;
   inset: 0;
@@ -1261,7 +1261,7 @@ td.fit {
   margin: var(--space-2) var(--space-3);
 }
 
-/* История версий */
+/* Version history */
 .history {
   display: grid;
   grid-template-columns: 240px minmax(0, 1fr);
@@ -1310,7 +1310,7 @@ td.fit {
   font-weight: 600;
 }
 
-/* Поле формы (Figma: TextField): подпись над полем; значения для git — моноширинные */
+/* Form field (Figma: TextField): label above the field; git values are monospace */
 label.field {
   gap: 6px;
   font-weight: 500;
@@ -1341,7 +1341,7 @@ input.mono {
   justify-content: flex-end;
 }
 
-/* Роль в проекте (Figma: RoleBadge) */
+/* Project role (Figma: RoleBadge) */
 .role-badge {
   display: inline-flex;
   flex: none;
@@ -1370,7 +1370,7 @@ input.mono {
   height: 12px;
 }
 
-/* Статус черновика (Figma: StatusPill) */
+/* Draft status (Figma: StatusPill) */
 .status-pill {
   display: inline-flex;
   flex: none;
@@ -1404,7 +1404,7 @@ input.mono {
   background: var(--plum-soft);
 }
 
-/* Аватар автора (Figma: Avatar): человек — инициалы, агент — значок в пунктирной рамке */
+/* Author avatar (Figma: Avatar): a person gets initials, an agent an icon in a dashed frame */
 .avatar {
   display: inline-flex;
   flex: none;
@@ -1438,7 +1438,7 @@ input.mono {
   height: 14px;
 }
 
-/* Список проектов (Figma: Projects · list) */
+/* Project list (Figma: Projects · list) */
 .projects {
   display: flex;
   flex-direction: column;
@@ -1575,7 +1575,7 @@ input.mono {
   }
 }
 
-/* Список фич проекта (Figma: Features · list) */
+/* Project feature list (Figma: Features · list) */
 .features {
   display: flex;
   flex-direction: column;
@@ -1646,7 +1646,7 @@ input.mono {
   line-height: 18px;
 }
 .features-table .col-feature {
-  /* Без ширины: имя забирает всё свободное место, у остальных колонок ширина задана */
+  /* No width: the name takes all free space, the other columns have set widths */
   min-width: 200px;
 }
 .features-table .col-status {
@@ -1686,7 +1686,7 @@ input.mono {
   }
 }
 
-/* Профиль: аккаунт, тема и пароль */
+/* Profile: account, theme and password */
 .profile {
   max-width: 480px;
   margin: var(--space-8) auto;
@@ -1703,7 +1703,7 @@ input.mono {
   min-width: 0;
 }
 
-/* Заголовок карточки с действиями справа */
+/* Card title with actions on the right */
 .card-header {
   display: flex;
   justify-content: space-between;
@@ -1715,12 +1715,12 @@ input.mono {
   margin: 0;
 }
 
-/* Описание фичи: короче редактора документа */
+/* Feature description: shorter than the document editor */
 .feature-description.editing .visual-editor .milkdown {
   min-height: 200px;
 }
 
-/* Подключённый аккаунт GitLab или GitHub в профиле */
+/* Connected GitLab or GitHub account in the profile */
 .git-account {
   display: flex;
   align-items: center;
@@ -1728,7 +1728,7 @@ input.mono {
   margin-bottom: var(--space-3);
 }
 
-/* Дифф фичи (Figma: Review · before merge, DiffLine) */
+/* Feature diff (Figma: Review · before merge, DiffLine) */
 .file-diffs {
   display: flex;
   flex-direction: column;
@@ -1817,7 +1817,7 @@ input.mono {
   border-bottom: 1px solid var(--line);
 }
 
-/* Конфликты слияния фичи */
+/* Feature merge conflicts */
 .merge-conflicts ul {
   margin: 0;
   padding-left: var(--space-4);
@@ -1826,7 +1826,7 @@ input.mono {
   margin-top: var(--space-1);
 }
 
-/* Предупреждение на странице (Figma: Review · before merge, «main is N commits ahead») */
+/* Page warning (Figma: Review · before merge, "main is N commits ahead") */
 .notice {
   display: flex;
   align-items: center;
@@ -1846,7 +1846,7 @@ input.mono {
   margin: 0;
 }
 
-/* Группа полей без <label> (выбор интеграции): выглядит как подпись поля */
+/* Field group without a <label> (integration choice): looks like a field label */
 .field-group {
   display: flex;
   flex-direction: column;
@@ -1870,7 +1870,7 @@ input.mono {
   align-self: stretch;
 }
 
-/* Строка таблицы, открывающая запись по клику (список фич) */
+/* Table row that opens a record on click (feature list) */
 .clickable-row {
   cursor: pointer;
 }
@@ -1878,7 +1878,7 @@ input.mono {
   background: var(--surface-hover);
 }
 
-/* Баннер «Log in as»: администратор работает под другим пользователем */
+/* "Log in as" banner: the admin is working as another user */
 .impersonation-banner {
   display: flex;
   align-items: center;
@@ -1893,7 +1893,7 @@ input.mono {
   flex: 1;
 }
 
-/* История фичи: события по дням */
+/* Feature history: events by day */
 .feature-history {
   display: flex;
   flex-direction: column;
@@ -1937,18 +1937,18 @@ input.mono {
   font-size: 12px;
 }
 
-/* Будущее имя файла под полем «Document name» */
+/* Future file name below the "Document name" field */
 .new-node-file {
   font-size: 12px;
   overflow-wrap: anywhere;
 }
 
-/* Плавающую ручку блока («+» и перетаскивание) не показываем; команды блоков — в меню «/» */
+/* The floating block handle ("+" and drag) is hidden; block commands are in the "/" menu */
 .visual-editor .milkdown-block-handle {
   display: none !important;
 }
 
-/* Редактор документа: текст начинается сразу под панелью форматирования */
+/* Document editor: text starts right below the formatting toolbar */
 .doc.editing {
   padding-top: var(--space-2);
 }
@@ -1956,7 +1956,7 @@ input.mono {
   padding-top: 0;
 }
 
-/* Ветка фичи и действие с ней в одной ячейке */
+/* Feature branch and its action in one cell */
 .cell-with-actions {
   display: inline-flex;
   align-items: center;
@@ -1964,7 +1964,7 @@ input.mono {
   gap: var(--space-3);
 }
 
-/* Шаблоны проекта: слева список, справа выбранный шаблон */
+/* Project templates: list on the left, selected template on the right */
 .templates-layout {
   display: grid;
   grid-template-columns: 240px minmax(0, 1fr);
@@ -2024,7 +2024,7 @@ input.mono {
   overflow: hidden;
 }
 
-/* Поиск и «развернуть/свернуть всё» над деревом */
+/* Search and "expand/collapse all" above the tree */
 .tree-tools {
   display: flex;
   align-items: center;

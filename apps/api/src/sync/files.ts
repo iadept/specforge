@@ -1,12 +1,12 @@
 import { SLUG_PATTERN } from '@specforge/shared';
 
-// Как узел лежит в репозитории (ARCHITECTURE.md, «Как узел ложится в файл»):
-// папка — <path>/index.md, документ — <path>.md.
+// How a node is stored in the repo:
+// folder: <path>/index.md, document: <path>.md.
 
 export type FileNode = { kind: 'folder' | 'doc'; path: string };
 
-// Файлы, которыми управляет Specforge: все сегменты пути — slug. Остальное (README.md, AGENTS.md,
-// картинки, корневой index.md) не импортируется и при выгрузке не трогается.
+// Files managed by Specforge: every path segment is a slug. Everything else (README.md, AGENTS.md,
+// images, root index.md) is not imported and is left untouched on export.
 export function managedFile(file: string): FileNode | null {
   const parts = file.split('/');
   const name = parts.pop()!;
@@ -16,8 +16,8 @@ export function managedFile(file: string): FileNode | null {
   return SLUG_PATTERN.test(slug) ? { kind: 'doc', path: [...parts, slug].join('/') } : null;
 }
 
-// Файл — это только текст документа: без front-matter. Документ узнаётся по пути файла,
-// заголовок и порядок хранятся только в БД.
+// A file is just the document text, no front-matter. The document is identified by the file path;
+// title and order are stored only in the DB.
 export const renderFile = (body: string) => {
   const text = body.replace(/\n+$/, '');
   return text ? `${text}\n` : '';

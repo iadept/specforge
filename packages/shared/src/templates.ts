@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-// Шаблон проекта: Markdown, который редактор вставляет в позицию курсора.
+// Project template: Markdown the editor inserts at the cursor position.
 export const templateBody = z.object({
   name: z.string().trim().min(1).max(200),
   body: z.string().max(100_000),
@@ -18,5 +18,5 @@ export type TemplateDto = {
   updatedAt: string;
 };
 
-// Шаблон в общем списке (меню настроек): с проектом, к которому он привязан.
+// Template in the shared list (settings menu): with the project it belongs to.
 export type TemplateListItemDto = TemplateDto & { spaceName: string; spaceSlug: string };

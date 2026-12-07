@@ -50,7 +50,7 @@ describe('features', () => {
 
     const list = (await s.readerApi.get(`${s.base}/changesets`)).json() as ChangesetDto[];
     expect(list.map((c) => c.id)).toEqual([cs.id]);
-    // Ролей нет: фичу создаёт любой пользователь.
+    // No roles: any user creates a feature.
     expect((await s.readerApi.post(`${s.base}/changesets`, { title: 'X' })).statusCode).toBe(201);
     expect((await s.editorApi.post(`${s.base}/changesets`, { title: ' ' })).statusCode).toBe(400);
   });
@@ -63,20 +63,20 @@ describe('features', () => {
 
     expect(paths((await s.editorApi.get(`${url}/tree`)).json())).toEqual(['pay', 'pay/card']);
 
-    // Правка в фиче видна только в фиче.
+    // An edit in a feature is visible only in the feature.
     const edited = await s.editorApi.patch(`${url}/nodes/${card.id}`, { baseVersionId: card.versionId, body: 'feature v2', slug: 'cards' });
     expect(edited.statusCode, edited.body).toBe(200);
     expect(edited.json()).toMatchObject({ body: 'feature v2', path: 'pay/cards' });
     expect((await s.editorApi.get(`${s.base}/nodes/${card.id}`)).json()).toMatchObject({ body: 'main v1', path: 'pay/card' });
 
-    // Новый узел в фиче не появляется в main.
+    // A new node in a feature does not appear in main.
     const created = await s.editorApi.post(`${url}/nodes`, { parentId: folder.id, kind: 'doc', name: 'SBP' });
     expect(created.statusCode, created.body).toBe(201);
     const sbp = created.json() as DocDto;
     expect((await s.editorApi.get(`${s.base}/nodes/${sbp.id}`)).statusCode).toBe(404);
     expect(paths((await s.editorApi.get(`${url}/tree`)).json())).toEqual(['pay', 'pay/cards', 'pay/sbp']);
 
-    // Правка main после старта фичи в фичу не попадает.
+    // An edit to main after the feature starts does not reach the feature.
     await s.ownerApi.patch(`${s.base}/nodes/${card.id}`, { baseVersionId: card.versionId, body: 'main v2' });
     expect((await s.editorApi.get(`${url}/nodes/${card.id}`)).json()).toMatchObject({ body: 'feature v2' });
 
@@ -98,7 +98,7 @@ describe('features', () => {
     expect((await s.editorApi.patch(`${url}/nodes/${doc.id}`, { baseVersionId: v2.versionId, body: 'v3' })).statusCode).toBe(200);
     expect(((await s.editorApi.get(url)).json() as ChangesetDetailDto).changes).toHaveLength(1);
 
-    // История фичи — её версии и версии main до её начала; в историю main версии фичи не попадают.
+    // Feature history is its versions plus main's before it started; feature versions don't enter main's history.
     const featureHistory = (await s.editorApi.get(`${url}/nodes/${doc.id}/versions`)).json() as VersionDto[];
     expect(featureHistory).toHaveLength(3);
     const mainHistory = (await s.editorApi.get(`${s.base}/nodes/${doc.id}/versions`)).json() as VersionDto[];
@@ -116,7 +116,7 @@ describe('features', () => {
     expect((await s.editorApi.get(`${url}/tree`)).json()).toEqual([]);
     expect(paths((await s.editorApi.get(`${s.base}/tree`)).json())).toEqual(['pay', 'pay/card']);
 
-    // Созданный в фиче и тут же удалённый узел из правок пропадает.
+    // A node created and then deleted in a feature drops out of the changes.
     const detail = (await s.editorApi.get(url)).json() as ChangesetDetailDto;
     expect(detail.changes.map((c) => [c.op, c.path])).toEqual([
       ['delete', 'pay'],
@@ -171,7 +171,7 @@ describe('features', () => {
     expect((await s.editorApi.get(`${s.base}/changesets`)).json()).toEqual([]);
     expect((await s.editorApi.get(`${s.base}/nodes/${card.id}`)).json()).toMatchObject({ body: 'main v1' });
     expect(paths((await s.editorApi.get(`${s.base}/tree`)).json())).toEqual(['card']);
-    // Узел, созданный только в черновике, и версии черновика удалены целиком.
+    // A node created only in the draft and the draft's versions are deleted entirely.
     expect(await ctx.db.select().from(node).where(eq(node.id, sbp.id))).toEqual([]);
     expect(await ctx.db.select().from(nodeVersion).where(eq(nodeVersion.changesetId, cs.id))).toEqual([]);
   });
@@ -180,7 +180,7 @@ describe('features', () => {
     const s = await setup();
     const ownersDraft = (await s.ownerApi.post(`${s.base}/changesets`, { title: 'Owner' })).json() as ChangesetDto;
     const ownersUrl = `${s.base}/changesets/${ownersDraft.id}`;
-    // Чужой черновик удаляет любой пользователь.
+    // Any user can delete someone else's draft.
     expect((await s.editorApi.delete(ownersUrl)).statusCode).toBe(204);
 
     const { cs, url } = await s.newFeature();
@@ -200,13 +200,13 @@ describe('features', () => {
     expect(reviewed.statusCode, reviewed.body).toBe(200);
     expect(reviewed.json()).toMatchObject({ status: 'in_progress', authorName: 'editor' });
 
-    // Владельцем может быть любой активный пользователь, но не выдуманный.
+    // The owner can be any active user, but not a made-up one.
     expect((await s.editorApi.patch(url, { authorId: '00000000-0000-4000-8000-000000000000' })).json().error).toBe('invalid_owner');
     expect((await s.editorApi.patch(url, { authorId: reader })).json()).toMatchObject({ authorName: 'reader' });
     expect((await s.editorApi.patch(url, { authorId: owner })).json()).toMatchObject({ authorId: owner, authorName: 'owner' });
 
-    // Передав фичу, бывший автор по-прежнему может ею распоряжаться — ролей нет.
-    // Назад по статусам нельзя: только Draft → In progress.
+    // After handing over the feature, the former author can still manage it: no roles.
+    // No going back in status: only Draft → In progress.
     expect((await s.editorApi.patch(url, { status: 'draft' })).json().error).toBe('status_order');
 
     await ctx.db.update(changeset).set({ status: 'done' }).where(eq(changeset.id, cs.id));
@@ -256,7 +256,7 @@ describe('features', () => {
     const sbp = (await s.editorApi.post(`${url}/nodes`, { parentId: folder.id, kind: 'doc', name: 'SBP', body: 'QR' })).json() as DocDto;
     await s.editorApi.delete(`${url}/nodes/${old.id}`);
 
-    // Ролей нет: слить может любой пользователь.
+    // No roles: any user can merge.
     const res = await s.readerApi.post(`${url}/merge`);
     expect(res.statusCode, res.body).toBe(200);
     expect(res.json().status).toBe('done');
@@ -264,7 +264,7 @@ describe('features', () => {
     expect(paths((await s.ownerApi.get(`${s.base}/tree`)).json())).toEqual(['pay', 'pay/cards', 'pay/sbp']);
     expect((await s.ownerApi.get(`${s.base}/nodes/${card.id}`)).json()).toMatchObject({ body: 'v2', path: 'pay/cards' });
     expect((await s.ownerApi.get(`${s.base}/nodes/${sbp.id}`)).json()).toMatchObject({ body: 'QR' });
-    // Слитая версия видна в истории main.
+    // The merged version shows up in main's history.
     const history = (await s.ownerApi.get(`${s.base}/nodes/${card.id}/versions`)).json() as VersionDto[];
     expect(history).toHaveLength(2);
 
@@ -308,7 +308,7 @@ describe('features', () => {
         { file: 'gone.md', reason: 'Changed in the feature but deleted in main' },
       ],
     });
-    // Ничего не применилось, фича открыта.
+    // Nothing was applied, the feature stays open.
     expect(paths((await s.ownerApi.get(`${s.base}/tree`)).json())).toEqual(['guide']);
     expect((await s.ownerApi.get(`${s.base}/nodes/${doc.id}`)).json().versionId).toBe(inMain.json().versionId);
     expect((await s.ownerApi.get(url)).json().status).toBe('draft');
@@ -322,7 +322,7 @@ describe('features', () => {
     await s.editorApi.patch(`${url}/nodes/${doc.id}`, { baseVersionId: doc.versionId, body: 'a\nb\nc\nd\nE' });
     await s.editorApi.patch(`${url}/nodes/${same.id}`, { baseVersionId: same.versionId, body: 'y' });
 
-    // После старта фичи в main: новый документ, правка того же документа в другом месте и та же правка, что в фиче.
+    // After the feature starts, main gets: a new doc, an edit to the same doc elsewhere, and the same edit as in the feature.
     const added = await s.createMain({ parentId: null, kind: 'doc', name: 'Stock', body: 'new' });
     const mainEdit = (await s.ownerApi.patch(`${s.base}/nodes/${doc.id}`, { baseVersionId: doc.versionId, body: 'A\nb\nc\nd\ne' })).json() as DocDto;
     await s.ownerApi.patch(`${s.base}/nodes/${same.id}`, { baseVersionId: same.versionId, body: 'y' });
@@ -334,14 +334,14 @@ describe('features', () => {
 
     const detail = (await s.editorApi.get(url)).json() as ChangesetDetailDto;
     expect(detail.mainChanges).toBe(0);
-    // Одинаковая правка уже в main — в фиче её больше нет.
+    // The identical edit is already in main, so the feature no longer has it.
     expect(detail.changes.map((c) => [c.op, c.path])).toEqual([['update', 'guide']]);
     expect((await s.editorApi.get(`${url}/nodes/${added.id}`)).json()).toMatchObject({ body: 'new' });
     expect((await s.editorApi.get(`${url}/nodes/${doc.id}`)).json()).toMatchObject({ body: 'A\nb\nc\nd\nE' });
-    // main не меняется.
+    // main is unchanged.
     expect((await s.ownerApi.get(`${s.base}/nodes/${doc.id}`)).json().versionId).toBe(mainEdit.versionId);
 
-    // Дальше фича сливается без конфликта.
+    // After that the feature merges without conflict.
     expect((await s.ownerApi.post(`${url}/merge`)).statusCode).toBe(200);
     expect((await s.ownerApi.get(`${s.base}/nodes/${doc.id}`)).json().body).toBe('A\nb\nc\nd\nE');
   });
@@ -371,7 +371,7 @@ describe('features', () => {
     const sbp = (await s.readerApi.post(`${url}/nodes`, { parentId: null, kind: 'doc', name: 'SBP' })).json() as DocDto;
     await s.editorApi.delete(`${url}/nodes/${old.id}`);
     const reader = (await s.readerApi.get('/api/me')).json().user.id as string;
-    // Описание не меняется — в истории его нет; статус и владелец — есть.
+    // Description is unchanged, so it's not in history; status and owner are.
     await s.editorApi.patch(url, { status: 'in_progress', authorId: reader, description: '' });
     await s.createMain({ parentId: null, kind: 'doc', name: 'Stock' });
     expect((await s.editorApi.post(`${url}/rebase`)).statusCode).toBe(200);
@@ -393,7 +393,7 @@ describe('features', () => {
       ['rebased', 'editor', 1],
       ['merged', 'owner', 3],
     ]);
-    // Правка документа ссылается на свою версию.
+    // A doc change refers to its version.
     expect(history[1]).toMatchObject({ nodeId: card.id, versionId: edited.versionId, path: 'cards' });
     expect(history[2]).toMatchObject({ nodeId: sbp.id, versionId: sbp.versionId });
     expect(history.find((e) => e.kind === 'status_changed')).toMatchObject({ from: 'draft', to: 'in_progress' });

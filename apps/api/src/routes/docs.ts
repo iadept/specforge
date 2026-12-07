@@ -19,8 +19,8 @@ const versionParams = nodeParams.extend({ versionId: z.string().uuid() });
 type Access = 'read' | 'edit';
 type ResolveScope = (request: FastifyRequest, access: Access) => Promise<DocScope>;
 
-// Маршруты дерева и документов под префиксом: main проекта или черновик фичи.
-// afterChange вызывается после каждой правки дерева или документа.
+// Tree and document routes under a prefix: the project's main or a feature draft.
+// afterChange is called after every tree or document edit.
 function docRoutesAt(app: FastifyInstance, prefix: string, resolve: ResolveScope, afterChange?: (request: FastifyRequest) => Promise<void>) {
   app.get(`${prefix}/tree`, async (request) => (await resolve(request, 'read')).tree());
 
@@ -37,7 +37,7 @@ function docRoutesAt(app: FastifyInstance, prefix: string, resolve: ResolveScope
     return readDoc(app.db, await resolve(request, 'read'), nodeId);
   });
 
-  // Сохранение создаёт новую версию узла; коммит в git — только по кнопке синхронизации.
+  // Saving creates a new node version; a git commit happens only via the sync button.
   app.patch(`${prefix}/nodes/:nodeId`, async (request) => {
     const { nodeId } = nodeParams.parse(request.params);
     const scope = await resolve(request, 'edit');
@@ -94,7 +94,7 @@ function docRoutesAt(app: FastifyInstance, prefix: string, resolve: ResolveScope
 }
 
 export const docRoutes: FastifyPluginAsync = async (app) => {
-  // Ролей нет: main и черновики правит любой пользователь.
+  // No roles: any user edits main and drafts.
   docRoutesAt(app, '/spaces/:id', async (request, access) => {
     const { id } = spaceParams.parse(request.params);
     await requireSpace(request, id);
@@ -108,8 +108,8 @@ export const docRoutes: FastifyPluginAsync = async (app) => {
     if (access === 'edit') assertOpen(cs);
     return featureScope(app.db, cs);
   }, async (request) => {
-    // «Auto sync feature after changes»: правка сразу уходит в ветку фичи. Сбой git не отменяет сохранённую правку:
-    // фича остаётся «has changes», её можно выгрузить кнопкой Sync.
+    // "Auto sync feature after changes": the edit goes straight to the feature branch. A git failure doesn't undo the saved edit:
+    // the feature stays "has changes" and can be exported with the Sync button.
     const { id, changesetId } = featureParams.parse(request.params);
     const s = await requireSpace(request, id);
     if (!s.autoSyncFeatures) return;
@@ -118,7 +118,7 @@ export const docRoutes: FastifyPluginAsync = async (app) => {
       if (!repo) return;
       const { id: authorId, name, email } = request.auth!.user;
       const cs = await loadChangeset(app.db, id, changesetId);
-      // В ветке есть коммит мимо Specforge: автовыгрузка его перезаписала бы, фича остаётся «has changes» до ручного Sync.
+      // The branch has a commit made outside Specforge: auto-export would overwrite it, so the feature stays "has changes" until a manual Sync.
       const head = cs.gitBranch && cs.headGitSha ? await repo.branchHead(cs.gitBranch) : null;
       if (head && head !== cs.headGitSha) return;
       await syncFeature(app.db, cs, repo, { id: authorId, name, email });

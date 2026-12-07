@@ -21,8 +21,8 @@ type McpUser = typeof user.$inferSelect;
 
 const json = (value: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(value, null, 2) }] });
 
-// Новый сервер на каждый запрос: сессий нет, состояние живёт только в БД.
-// Действия (смена статуса фичи) записываются от имени вошедшего пользователя.
+// New server per request: no sessions, state lives only in the DB.
+// Actions (feature status change) are recorded as the logged-in user.
 function buildMcpServer(app: FastifyInstance, actor: McpUser) {
   const { db } = app;
   const server = new McpServer({ name: 'specforge', version: APP_VERSION });
@@ -77,7 +77,7 @@ function buildMcpServer(app: FastifyInstance, actor: McpUser) {
     },
   );
 
-  // Проект по slug; фича (id или название) — черновик, без неё — main.
+  // Project by slug; feature (id or name) means its draft, without it main.
   async function resolveScope(slug: string, feature?: string) {
     const [found] = await db.select({ id: space.id }).from(space).where(eq(space.slug, slug)).limit(1);
     if (!found) throw new Error(`Project not found: ${slug}`);
@@ -93,7 +93,7 @@ function buildMcpServer(app: FastifyInstance, actor: McpUser) {
     return hits[0]!;
   }
 
-  // Ошибки отдаём клиенту текстом, а не падением запроса.
+  // Return errors to the client as text instead of failing the request.
   const guarded =
     <A>(fn: (args: A) => Promise<unknown>) =>
     async (args: A) => {
@@ -139,7 +139,7 @@ function buildMcpServer(app: FastifyInstance, actor: McpUser) {
     }),
   );
 
-  // Запись всегда идёт в черновик фичи: main меняется только слиянием (change_feature → done).
+  // Writes always go to a feature draft: main changes only by merge (change_feature -> done).
   async function createInFeature(
     { slug, feature, path, name }: { slug: string; feature: string; path?: string; name: string },
     kind: 'folder' | 'doc',
@@ -196,7 +196,7 @@ function buildMcpServer(app: FastifyInstance, actor: McpUser) {
     }),
   );
 
-  // Фича с диффом её правок против базы: ответ view_feature и change_feature.
+  // Feature with the diff of its edits against the base: response of view_feature and change_feature.
   const featureView = async (cs: ChangesetRow) => ({
     id: cs.id,
     title: cs.title,
@@ -223,8 +223,8 @@ function buildMcpServer(app: FastifyInstance, actor: McpUser) {
     guarded(async ({ slug, feature }) => featureView(await findFeature((await findProject(slug)).id, feature))),
   );
 
-  // Статус меняется так же, как в UI: Draft → In progress, а Done — слияние в main
-  // (если у фичи есть ветка в git, main выгружается в ветку проекта, ветка фичи удаляется).
+  // Status changes as in the UI: Draft -> In progress, and Done is a merge into main
+  // (if the feature has a git branch, main is exported to the project branch and the feature branch is deleted).
   server.registerTool(
     'change_feature',
     {
@@ -278,7 +278,7 @@ function buildMcpServer(app: FastifyInstance, actor: McpUser) {
   return server;
 }
 
-// Вход: токен из браузерного входа (OAuth, Bearer) или, для скриптов, логин и пароль (HTTP Basic, логин — email).
+// Auth: token from browser login (OAuth, Bearer) or, for scripts, login and password (HTTP Basic, login is email).
 async function authenticate(db: Db, header: string | undefined) {
   const [scheme, value] = header?.split(' ') ?? [];
   if (!value) throw unauthorized();
@@ -300,7 +300,7 @@ export const mcpRoutes: FastifyPluginAsync = async (app) => {
     { config: { rateLimit: { max: app.config.loginRateLimit * 6, timeWindow: '1 minute' } } },
     async (request, reply) => {
       const u = await authenticate(app.db, request.headers.authorization).catch((err) => {
-        // По этому заголовку MCP-клиент находит вход через браузер.
+        // The MCP client finds browser login via this header.
         if (err instanceof HttpError && err.statusCode === 401) {
           reply.header('www-authenticate', `Bearer resource_metadata="${baseUrl(request)}/.well-known/oauth-protected-resource"`);
         }
@@ -320,7 +320,7 @@ export const mcpRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
-  // Потоковых уведомлений нет, сессий тоже: GET и DELETE не поддерживаются.
+  // No streaming notifications and no sessions: GET and DELETE are not supported.
   const notAllowed = async (_: unknown, reply: { status: (c: number) => { send: (b: unknown) => unknown } }) =>
     reply.status(405).send({ error: 'method_not_allowed', message: 'Use POST' });
   app.get('/mcp', notAllowed);

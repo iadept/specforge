@@ -9,7 +9,7 @@ import { uiBase, useCreateFeature, useFeatures, useSpace } from '../space';
 
 type Tab = 'draft' | 'active' | 'completed';
 
-// Вкладки по стадиям фичи.
+// Tabs by feature stage.
 const TABS: { tab: Tab; label: string; statuses: readonly ChangesetStatus[] }[] = [
   { tab: 'draft', label: 'Draft', statuses: ['draft'] },
   { tab: 'active', label: 'In progress', statuses: ['in_progress'] },
@@ -22,7 +22,7 @@ const EMPTY: Record<Tab, string> = {
   completed: 'No done features yet.',
 };
 
-// Список фич проекта (Figma: Features · list).
+// Project feature list (Figma: Features · list).
 export function FeaturesPage() {
   const spaceId = useParams<{ id: string }>().id!;
   const features = useFeatures(spaceId);
@@ -33,11 +33,11 @@ export function FeaturesPage() {
 
   const [query, setQuery] = useState('');
 
-  // Поиск по названию действует на все вкладки, счётчики на них тоже учитывают его.
+  // Name search applies to all tabs, and their counters take it into account too.
   const needle = query.trim().toLowerCase();
   const all = (features.data ?? []).filter((f) => f.title.toLowerCase().includes(needle));
   const inTab = (t: Tab) => all.filter((f) => TABS.find((x) => x.tab === t)!.statuses.includes(f.status));
-  // Пока вкладку не выбрали руками, открыта первая из тех, где есть фичи.
+  // Until a tab is picked by hand, the first one with features is open.
   const tab = picked ?? TABS.find((x) => (features.data ?? []).some((f) => x.statuses.includes(f.status)))?.tab ?? 'draft';
   const shown = inTab(tab);
 
@@ -123,12 +123,12 @@ export function FeaturesPage() {
   );
 }
 
-// Строка целиком открывает фичу. Название остаётся ссылкой: для клавиатуры и открытия в новой вкладке.
+// The whole row opens the feature. The name stays a link: for the keyboard and opening in a new tab.
 function FeatureRow({ spaceId, feature: f }: { spaceId: string; feature: ChangesetDto }) {
   const navigate = useNavigate();
   const to = uiBase({ spaceId, featureId: f.id });
   const open = (e: MouseEvent<HTMLTableRowElement>) => {
-    // Клик по самой ссылке она обработает сама; выделение текста — не переход.
+    // A click on the link itself is handled by the link; selecting text is not navigation.
     if ((e.target as HTMLElement).closest('a') || window.getSelection()?.toString()) return;
     if (e.metaKey || e.ctrlKey) window.open(to, '_blank');
     else navigate(to);

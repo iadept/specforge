@@ -2,7 +2,7 @@ import { Fragment, type ReactNode, useLayoutEffect, useRef } from 'react';
 import { Link, NavLink } from 'react-router';
 import { type DocRef, docUrl, useTree } from '../space';
 
-// Папки на пути к документу ссылками, каждая со знаком «/» после: «payments / cards / ». Проект и фича — в верхнем меню.
+// Folders on the path to the document as links, each followed by "/": "payments / cards / ". Project and feature are in the top menu.
 export function DocCrumbs({ docRef, nodeId }: { docRef: DocRef; nodeId: string }) {
   const tree = useTree(docRef);
   const byId = new Map(tree.data?.map((n) => [n.id, n]));
@@ -19,7 +19,7 @@ export function DocCrumbs({ docRef, nodeId }: { docRef: DocRef; nodeId: string }
   ));
 }
 
-// Шапка документа: заголовок «папка / имя документа» и действия справа, ниже вкладки.
+// Document header: title "folder / document name" and actions on the right, tabs below.
 export function DocHeader({
   docRef,
   nodeId,
@@ -38,7 +38,7 @@ export function DocHeader({
   const base = docUrl(docRef, nodeId);
   const header = useRef<HTMLElement>(null);
 
-  // Закреплённые элементы страницы (панель редактора) прилипают под шапкой, какой бы высоты она ни была.
+  // Sticky page elements (the editor toolbar) stick below the header, whatever its height.
   useLayoutEffect(() => {
     const el = header.current;
     if (!el) return;

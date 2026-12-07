@@ -14,7 +14,7 @@ async function setup() {
   };
 }
 
-// Ролей в проектах нет: любой пользователь видит, создаёт и настраивает любой проект.
+// No project roles: any user sees, creates and configures any project.
 describe('spaces', () => {
   it('any user creates projects; slugs are unique', async () => {
     const s = await setup();
@@ -36,7 +36,7 @@ describe('spaces', () => {
     const renamed = await s.bob.patch(`/api/spaces/${id}`, { name: 'Payments v2', defaultBranch: 'trunk' });
     expect(renamed.json()).toMatchObject({ name: 'Payments v2', defaultBranch: 'trunk' });
     expect((await s.bob.get('/api/spaces/00000000-0000-4000-8000-000000000000')).statusCode).toBe(404);
-    // Участников больше нет.
+    // There are no members anymore.
     expect((await s.ann.get(`/api/spaces/${id}/members`)).statusCode).toBe(404);
   });
 
@@ -55,7 +55,7 @@ describe('spaces', () => {
 
   it('lets only admins point a project at a folder on the server', async () => {
     const s = await setup();
-    // Без GIT_LOCAL_ROOT такие проекты выключены, но проверка прав идёт раньше.
+    // Without GIT_LOCAL_ROOT such projects are disabled, but the auth check comes first.
     expect((await s.ann.post('/api/spaces', { name: 'X', slug: 'x', gitProvider: 'gitlab', localRepoPath: 'x' })).statusCode).toBe(403);
   });
 
@@ -67,7 +67,7 @@ describe('spaces', () => {
     expect((await s.bob.get(`/api/spaces/${created.id}/tree`)).json()).toHaveLength(1);
     expect((await s.bob.patch('/api/spaces/payments', { name: 'Payments v2' })).json().name).toBe('Payments v2');
     expect((await s.bob.get('/api/spaces/nope/tree')).statusCode).toBe(404);
-    // Без входа — 401, а не подсказка, есть ли такой проект.
+    // Without login: 401, not a hint whether the project exists.
     expect((await ctx.app.inject({ url: '/api/spaces/nope' })).statusCode).toBe(401);
   });
 });

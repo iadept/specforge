@@ -8,7 +8,7 @@ import { LogoLockup } from '../components/Logo';
 
 export function LoginPage() {
   const me = useMe();
-  // Первый запуск: пользователей ещё нет, вместо входа — создание администратора.
+  // First run: no users yet, so creating an admin replaces login.
   const setup = useQuery({ queryKey: SETUP_KEY, queryFn: () => api.get<SetupStatusDto>('/setup'), enabled: me.data === null });
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -73,7 +73,7 @@ function SetupForm() {
       queryClient.setQueryData(ME_KEY, data);
       navigate('/');
     },
-    // Кто-то успел раньше: показываем обычный вход.
+    // Someone got there first: show the regular login.
     onError: () => queryClient.invalidateQueries({ queryKey: SETUP_KEY }),
   });
 

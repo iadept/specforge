@@ -1,6 +1,6 @@
 import { hash, verify } from '@node-rs/argon2';
 
-// Algorithm.Argon2id; const enum из @node-rs/argon2 недоступен при verbatimModuleSyntax.
+// Algorithm.Argon2id; the const enum from @node-rs/argon2 is unavailable under verbatimModuleSyntax.
 const ARGON2ID = 2;
 
 export function hashPassword(password: string) {

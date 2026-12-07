@@ -25,7 +25,7 @@ export function DocEditPage() {
       <p className="doc error">This feature is done (merged), so its documents can’t be edited.</p>
     );
   }
-  // key: после сохранения форма начинает с новой версии.
+  // key: after saving, the form starts from the new version.
   return <EditForm key={doc.data.versionId} docRef={ref} doc={doc.data} />;
 }
 
@@ -39,10 +39,10 @@ function EditForm({ docRef, doc }: { docRef: DocRef; doc: DocDto }) {
   const [pickingTemplate, setPickingTemplate] = useState(false);
 
   const dirty = body !== doc.body;
-  // После сохранения форма сама уходит на страницу документа: этот переход не блокируем.
+  // After saving, the form navigates to the document page itself: don't block this navigation.
   const saved = useRef(false);
 
-  // Переход на другую страницу с несохранёнными правками требует подтверждения.
+  // Navigating to another page with unsaved changes requires confirmation.
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) => dirty && !saved.current && currentLocation.pathname !== nextLocation.pathname,
   );

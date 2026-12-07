@@ -17,7 +17,7 @@ export function DocHistoryPage() {
   const linkTo = useDocLinks(ref, doc.data ? filePath(doc.data) : '');
   const base = `${apiBase(ref)}/nodes/${nodeId}`;
   const versions = useQuery({ queryKey: [...docKey(ref, nodeId!), 'versions', doc.data?.versionId], queryFn: () => api.get<VersionDto[]>(`${base}/versions`) });
-  // ?version=<id> открывает нужную версию сразу (ссылки из истории фичи).
+  // ?version=<id> opens the given version right away (links from the feature history).
   const [params] = useSearchParams();
   const [selected, setSelected] = useState<string | null>(params.get('version'));
   const shownId = selected ?? versions.data?.[0]?.id;

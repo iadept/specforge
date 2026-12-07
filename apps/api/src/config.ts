@@ -11,14 +11,14 @@ const envSchema = z.object({
     .transform((v) => v === 'true'),
   LOGIN_RATE_LIMIT: z.coerce.number().int().positive().default(10),
   PORT: z.coerce.number().int().positive().default(3000),
-  // Внешний адрес сервера (https://docs.example.com): по нему MCP-клиенты находят вход через браузер. Без него берётся из запроса.
+  // Public server URL (https://docs.example.com): MCP clients use it to find browser login. If unset, taken from the request.
   PUBLIC_URL: z
     .string()
     .optional()
     .refine((v) => !v || URL.canParse(v), 'PUBLIC_URL must be a URL'),
-  // Каталог на сервере, внутри которого могут лежать git-папки проектов. Без него такие проекты выключены.
+  // Server directory that may hold project git folders. If unset, such projects are disabled.
   GIT_LOCAL_ROOT: z.string().optional(),
-  // 32 байта в base64: ключ шифрования секретов в БД (токены GitLab и GitHub проектов). Без него интеграция выключена.
+  // 32 bytes in base64: key for encrypting secrets in the DB (project GitLab and GitHub tokens). If unset, the integration is disabled.
   SECRETS_KEY: z
     .string()
     .optional()

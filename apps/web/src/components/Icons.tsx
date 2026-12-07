@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-// Иконки интерфейса 16×16, контур цветом текста.
+// UI icons 16×16, outlined in the text color.
 type Props = { className?: string };
 
 const Icon = ({ className, children }: Props & { children: ReactNode }) => (
@@ -20,7 +20,7 @@ const Icon = ({ className, children }: Props & { children: ReactNode }) => (
   </svg>
 );
 
-// Пути — экспорт иконок из Figma (Components, Icon/*) без изменений.
+// Paths are the Figma icon export (Components, Icon/*) unchanged.
 export const ChevronIcon = (p: Props) => (
   <Icon {...p}>
     <path d="M6 4L10 8L6 12" />
@@ -51,7 +51,7 @@ export const DocIcon = (p: Props) => (
   </Icon>
 );
 
-// Составные: контур Icon/file и Icon/folder со знаком плюс внутри.
+// Composite: Icon/file and Icon/folder outlines with a plus inside.
 export const DocPlusIcon = (p: Props) => (
   <Icon {...p}>
     <path d="M12 5L9 2H4V14H12V5ZM9 2V5H12M8 7.5V11.5M6 9.5H10" />

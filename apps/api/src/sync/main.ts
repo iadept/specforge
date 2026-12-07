@@ -8,15 +8,11 @@ import { searchVector } from '../docs/main.js';
 import { managedFile, parseFile, renderFile } from './files.js';
 import type { CommitAction, DocsRepo } from './repo.js';
 
-// Синхронизация main с веткой по умолчанию (ARCHITECTURE.md, «Синхронизация БД и git»): сначала новые коммиты
-// ветки попадают в main, затем правки main уходят в ветку одним коммитом. Ветки фич пишет только синхронизация фичи.
-// Точка сверки — снимок с git_sha = sync_state.last_synced_sha: его версии узлов = файлы в git на этом коммите.
-
 type SpaceRow = typeof space.$inferSelect;
 type Version = { body: string; meta: Record<string, unknown> };
 
 const READ_CONCURRENCY = 8;
-// Путь на время переноса узлов, чтобы не задеть уникальный индекс (space_id, path); «:» в slug не бывает.
+// Temporary path while moving nodes, to avoid the unique index (space_id, path); ":" never occurs in a slug.
 const tmpPath = (id: string) => `:sync/${id}`;
 
 export async function currentRows(db: Db | Tx, spaceId: string): Promise<TreeNodeDto[]> {
@@ -56,13 +52,13 @@ async function loadVersions(db: Db | Tx, versionIds: string[]) {
   return versions;
 }
 
-// Узлы по их версиям (без путей).
+// Nodes by their versions (without paths).
 async function versionRows(db: Db | Tx, versionIds: string[]) {
   if (!versionIds.length) return [];
   return db.select(versionColumns).from(nodeVersion).innerJoin(node, eq(node.id, nodeVersion.nodeId)).where(inArray(nodeVersion.id, versionIds));
 }
 
-// Узлы, у которых рабочее состояние main отличается от выгруженного: создан, удалён или изменён после синхронизации.
+// Nodes whose main working state differs from the exported one: created, deleted or changed since sync.
 function localChanges(current: TreeNodeDto[], synced: TreeNodeDto[]) {
   const syncedVersion = new Map(synced.map((r) => [r.id, r.versionId]));
   const currentVersion = new Map(current.map((r) => [r.id, r.versionId]));
@@ -86,7 +82,7 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
   return results;
 }
 
-// Указан ли в настройках проекта репозиторий выбранного хостинга.
+// Whether the project settings specify a repo for the selected hosting.
 export const repoConfigured = (s: SpaceRow) =>
   s.gitProvider === 'gitlab' ? Boolean(s.gitlabProjectId) : s.gitProvider === 'github' ? Boolean(s.githubRepo) : Boolean(s.localRepoPath);
 
@@ -119,12 +115,12 @@ export async function syncStatus(db: Db, s: SpaceRow, repo: DocsRepo | null): Pr
 
 type Author = { id: string; name: string; email: string };
 
-// Шаг 1: новые коммиты ветки → main. Узел, правленный в main после прошлой синхронизации, не перезаписывается
-// (побеждает БД). Шаг 2: всё, чем main отличается от ветки, — одним коммитом в ветку от имени нажавшего.
-// message — заголовок коммита (по Done — сообщение из настроек проекта); под ним список файлов.
+// Step 1: new branch commits -> main. A node edited in main since the last sync is not overwritten
+// (DB wins). Step 2: everything main differs from the branch by goes as one commit to the branch, authored by the user who clicked.
+// message: commit title (for Done, the message from project settings); the file list goes below it.
 export async function syncMain(db: Db, spaceId: string, repo: DocsRepo, author: Author, opts: { message?: string } = {}): Promise<SyncResultDto> {
   return db.transaction(async (tx) => {
-    // Одна синхронизация на проект за раз; правки main в UI ждут её окончания.
+    // One sync per project at a time; main edits in the UI wait until it finishes.
     const [s] = await tx.select().from(space).where(eq(space.id, spaceId)).for('update');
     await tx.select({ id: nodeCurrent.nodeId }).from(nodeCurrent).where(eq(nodeCurrent.spaceId, spaceId)).for('update');
     const branch = s!.defaultBranch;
@@ -135,7 +131,7 @@ export async function syncMain(db: Db, spaceId: string, repo: DocsRepo, author: 
 
     const result: SyncResultDto = { commitSha: head, commitUrl: null, pushed: 0, imported: [], deleted: [], conflicts: [], skipped: [], newFeatures: [], failedBranches: [] };
 
-    // Что изменилось в git: от прошлой синхронизации, а без неё — всё дерево ветки.
+    // What changed in git: since the last sync, or the whole branch tree if there was none.
     const remotePaths = new Set(head ? (await repo.listFiles(head)).filter((f) => managedFile(f)) : []);
     const remote = new Map<string, string>();
     const changedInGit: string[] = [];
@@ -152,7 +148,7 @@ export async function syncMain(db: Db, spaceId: string, repo: DocsRepo, author: 
     const contents = await mapLimit(changedInGit, READ_CONCURRENCY, (f) => repo.readFile(f, head!));
     changedInGit.forEach((f, i) => remote.set(f, contents[i]!));
 
-    // --- Импорт ---
+    // --- Import ---
     const current = await currentRows(tx, spaceId);
     const changedLocally = localChanges(current, syncedTree);
     const work = new Map(current.map((r) => [r.id, { ...r }]));
@@ -160,7 +156,7 @@ export async function syncMain(db: Db, spaceId: string, repo: DocsRepo, author: 
     const byPath = new Map(current.map((r) => [r.path, r.id]));
     const versions = await loadVersions(tx, current.map((r) => r.versionId));
     const importedIds = new Set<string>();
-    // Версии узлов в git на head — содержимое нового снимка.
+    // Node versions in git at head: contents of the new snapshot.
     const inGit = new Map(syncedTree.map((r) => [r.id, r.versionId]));
 
     const nextSortKey = (parentId: string | null) =>
@@ -190,7 +186,7 @@ export async function syncMain(db: Db, spaceId: string, repo: DocsRepo, author: 
       importedIds.add(id);
     };
 
-    // Папка, которой нет в БД, но в git в ней лежат файлы, а index.md нет.
+    // Folder missing from the DB that has files in git but no index.md.
     const ensureFolder = async (path: string): Promise<string | null> => {
       const existing = byPath.get(path);
       if (existing) return work.get(existing)!.kind === 'folder' ? existing : null;
@@ -209,7 +205,7 @@ export async function syncMain(db: Db, spaceId: string, repo: DocsRepo, author: 
       const target = managedFile(file)!;
       const body = parseFile(remote.get(file)!);
 
-      // Узел узнаётся по пути файла; перенос файла в git — это удаление старого узла и новый узел.
+      // A node is identified by its file path; moving a file in git means deleting the old node and creating a new one.
       let id: string | null = null;
       const atPath = byPath.get(target.path);
       if (atPath && work.get(atPath)!.kind === target.kind && !importedIds.has(atPath)) id = atPath;
@@ -229,7 +225,7 @@ export async function syncMain(db: Db, spaceId: string, repo: DocsRepo, author: 
       const existing = work.get(id);
       const conflict = changedLocally.has(id);
       const slug = target.path.slice(target.path.lastIndexOf('/') + 1);
-      // Порядок в git не хранится: у знакомого узла он остаётся, новый встаёт в конец.
+      // Order isn't stored in git: a known node keeps its order, a new one goes to the end.
       const next = {
         parentId,
         slug,
@@ -255,7 +251,7 @@ export async function syncMain(db: Db, spaceId: string, repo: DocsRepo, author: 
       result.imported.push(file);
     }
 
-    // Удалённое в git убираем из main, если его не правили после синхронизации; папку — только пустую.
+    // Remove from main what was deleted in git, unless edited since the sync; folders only if empty.
     const syncedOwner = new Map(syncedTree.map((r) => [nodeFile(r), r.id]));
     for (const file of [...deletedInGit].sort((a, b) => depth(b) - depth(a))) {
       const id = syncedOwner.get(file);
@@ -272,14 +268,14 @@ export async function syncMain(db: Db, spaceId: string, repo: DocsRepo, author: 
       result.deleted.push(file);
     }
 
-    // Пути пересчитываются от slug предков: импорт мог перенести папку вместе с потомками.
+    // Paths are recomputed from ancestors' slugs: the import may have moved a folder with its children.
     const tree = withPaths(work.values());
     const moved = tree.filter((r) => dbPath.get(r.id) !== r.path);
     for (const r of moved) await tx.update(nodeCurrent).set({ path: tmpPath(r.id) }).where(eq(nodeCurrent.nodeId, r.id));
     for (const r of moved) await tx.update(nodeCurrent).set({ path: r.path }).where(eq(nodeCurrent.nodeId, r.id));
 
-    // --- Выгрузка ---
-    // Файлы узлов в ветке на head: по версиям из git, пути — от slug предков.
+    // --- Export ---
+    // Node files in the branch at head: from git versions, paths from ancestors' slugs.
     const gitTree = withPaths(await versionRows(tx, [...inGit.values()]));
     const missing = [...inGit.values()].filter((v) => !versions.has(v));
     for (const [id, v] of await loadVersions(tx, missing)) versions.set(id, v);
@@ -295,7 +291,7 @@ export async function syncMain(db: Db, spaceId: string, repo: DocsRepo, author: 
       const was = gitFile.get(r.id);
       const known = remote.get(file);
       if (was === file && remotePaths.has(file)) {
-        // Тот же файл: пишем, если текст в git другой. Смена только порядка файл не меняет.
+        // Same file: write it if the text in git differs. Changing only the order doesn't change the file.
         const gitVersion = inGit.get(r.id);
         const gitBody = known !== undefined ? renderFile(parseFile(known)) : gitVersion ? renderFile(versions.get(gitVersion)!.body) : undefined;
         if (gitBody !== content) {
@@ -308,7 +304,7 @@ export async function syncMain(db: Db, spaceId: string, repo: DocsRepo, author: 
         actions.push({ action: remotePaths.has(file) ? 'update' : 'create', file_path: file, content });
       }
     }
-    // Удаляем только файлы узлов, которых больше нет в main; чужие файлы в ветке не трогаем.
+    // Delete only files of nodes no longer in main; leave other files in the branch alone.
     for (const [id, file] of gitFile) {
       if (!work.has(id) && remotePaths.has(file) && !desired.has(file) && !movedFrom.has(file)) {
         actions.push({ action: 'delete', file_path: file });
@@ -332,12 +328,12 @@ export async function syncMain(db: Db, spaceId: string, repo: DocsRepo, author: 
       result.commitSha = commit.id;
       result.commitUrl = commit.url;
       result.pushed = actions.length;
-      // После коммита ветка совпадает с main.
+      // After the commit the branch matches main.
       inGit.clear();
       for (const r of tree) inGit.set(r.id, r.versionId);
     }
-    // Коммитить нечего — значит, файлы в ветке уже совпадают с main (разница могла быть только в порядке,
-    // которого в git нет): снимок берёт версии main, иначе они так и считались бы невыгруженными.
+    // Nothing to commit means the branch files already match main (the difference could only be in order,
+    // which git doesn't have): the snapshot takes main's versions, otherwise they'd stay counted as unexported.
     let changed = actions.length > 0 || result.imported.length > 0 || result.deleted.length > 0 || result.conflicts.length > 0;
     if (!actions.length && (tree.length !== inGit.size || tree.some((r) => inGit.get(r.id) !== r.versionId))) {
       inGit.clear();
@@ -346,7 +342,7 @@ export async function syncMain(db: Db, spaceId: string, repo: DocsRepo, author: 
     }
     if (!sha || (sha === synced?.sha && !changed)) return result;
 
-    // Новый снимок = ровно то, что лежит в ветке на sha.
+    // New snapshot = exactly what is in the branch at sha.
     const [parent] = await tx.select({ id: snapshot.id }).from(snapshot).where(eq(snapshot.spaceId, spaceId)).orderBy(desc(snapshot.createdAt)).limit(1);
     const [created] = await tx
       .insert(snapshot)

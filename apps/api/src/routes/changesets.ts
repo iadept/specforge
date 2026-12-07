@@ -58,8 +58,8 @@ const toDto = (r: { changeset: ChangesetRow; authorName: string | null; changeCo
 
 type ListRow = Parameters<typeof toDto>[0];
 
-// У открытых фич сверяет вершину ветки в git с той, что известна фиче: коммит, добавленный в ветку мимо Specforge,
-// делает фичу «changed». Git недоступен — состояние берётся только из базы, список не ломается.
+// For open features, compares the git branch head with the one the feature knows: a commit added to the branch outside Specforge
+// makes the feature "changed". If git is unavailable, state comes only from the DB and the list still works.
 async function withBranchAhead(app: FastifyInstance, s: SpaceRow, rows: ListRow[]): Promise<ChangesetDto[]> {
   const dtos = rows.map(toDto);
   const open = rows.filter((r) => r.changeset.status !== 'done' && r.changeset.gitBranch && r.changeset.headGitSha);
@@ -86,15 +86,15 @@ async function loadDto(db: Db, spaceId: string, changesetId: string) {
   return toDto(row!);
 }
 
-// Распоряжаться фичей (статус, владелец, удаление) может любой пользователь.
+// Any user can manage a feature (status, owner, deletion).
 async function requireFeature(request: FastifyRequest, spaceId: string, changesetId: string) {
   await requireSpace(request, spaceId);
   return loadChangeset(request.server.db, spaceId, changesetId);
 }
 
-// Done: main уходит в ветку проекта, ветка фичи удаляется (если так настроено). Ошибку git возвращаем в ответе,
-// а не бросаем: слияние в main к этому моменту уже сделано. Нужен и кнопке Done, и MCP.
-// null — репозитория у проекта нет, а у фичи нет ветки: правки уйдут в git синхронизацией проекта.
+// Done: main goes to the project branch, the feature branch is deleted (if configured). A git error is returned in the response,
+// not thrown: the merge into main is already done by then. Used by both the Done button and MCP.
+// null: the project has no repo and the feature has no branch; edits will reach git via project sync.
 export async function finishInGit(app: FastifyInstance, s: SpaceRow, cs: ChangesetRow, author: Author): Promise<FeatureGitDoneDto | null> {
   const done: FeatureGitDoneDto = { sync: null, deletedBranch: null, error: null };
   try {
@@ -120,7 +120,7 @@ export const changesetRoutes: FastifyPluginAsync = async (app) => {
     return withBranchAhead(app, s, rows);
   });
 
-  // Новая фича начинается от текущего состояния main: его снимок становится базой черновика.
+  // A new feature starts from the current main state: its snapshot becomes the draft base.
   app.post('/spaces/:id/changesets', async (request, reply) => {
     const { id } = spaceParams.parse(request.params);
     const s = await requireSpace(request, id);
@@ -135,8 +135,8 @@ export const changesetRoutes: FastifyPluginAsync = async (app) => {
       await logEvent(tx, { changesetId: created!.id, kind: 'created', actorId: authorId });
       return created!.id;
     });
-    // Ветка в git создаётся сразу (если так настроено); если git недоступен, фича остаётся без ветки,
-    // её создаст первая выгрузка.
+    // The git branch is created right away (if configured); if git is unavailable, the feature stays without a branch,
+    // the first export will create it.
     if (s.createBranchOnCreate) {
       try {
         const repo = await projectRepo(app, s);
@@ -174,8 +174,8 @@ export const changesetRoutes: FastifyPluginAsync = async (app) => {
     return featureDiff(app.db, await loadChangeset(app.db, id, changesetId));
   });
 
-  // История фичи, новые события сверху.
-  // Выгрузка черновика в ветку фичи: запись в git проекта, поэтому только для открытой фичи.
+  // Feature history, newest events first.
+  // Export the draft to the feature branch: writes to the project's git, so only for an open feature.
   app.post('/spaces/:id/changesets/:changesetId/sync', async (request) => {
     const { id, changesetId } = changesetParams.parse(request.params);
     const s = await requireSpace(request, id);
@@ -217,13 +217,13 @@ export const changesetRoutes: FastifyPluginAsync = async (app) => {
     const cs = await requireFeature(request, id, changesetId);
     const body = updateChangesetBody.parse(request.body);
     if (cs.status === 'done') throw conflict('done', 'A done feature can’t be changed');
-    // Статус меняется только по порядку Draft → In progress; Done ставит слияние в main.
+    // Status changes only in order Draft -> In progress; Done is set by merging into main.
     if (body.status && body.status !== cs.status && !(cs.status === 'draft' && body.status === 'in_progress')) {
       throw conflict('status_order', 'Status can only change in order: Draft, In progress, Done');
     }
     let ownerName: string | null = null;
     if (body.authorId) {
-      // Владельцем фичи может быть любой активный пользователь.
+      // Any active user can be the feature owner.
       const [owner] = await app.db
         .select({ id: user.id, name: user.name })
         .from(user)
@@ -233,7 +233,7 @@ export const changesetRoutes: FastifyPluginAsync = async (app) => {
       ownerName = owner.name;
     }
     if (body.title && body.title !== cs.title && cs.gitBranch) {
-      // Ветка переименовывается до смены названия: если git недоступен, фича не меняется.
+      // The branch is renamed before the name changes: if git is unavailable, the feature doesn't change.
       const repo = await projectRepo(app, await requireSpace(request, id));
       if (repo) await renameFeatureBranch(app.db, cs, body.title, repo);
     }
@@ -241,13 +241,13 @@ export const changesetRoutes: FastifyPluginAsync = async (app) => {
       const actorId = request.auth!.user.id;
       await app.db.transaction(async (tx) => {
         const now = new Date();
-        // Название не входит в файлы ветки: переименование не делает синхронизированную фичу «изменённой».
+        // The name isn't part of the branch files: renaming doesn't make a synced feature "changed".
         const stillSynced = cs.gitBranch && cs.gitSyncedAt && cs.updatedAt <= cs.gitSyncedAt && Object.keys(body).every((k) => k === 'title');
         await tx
           .update(changeset)
           .set({ ...body, updatedAt: now, ...(stillSynced ? { gitSyncedAt: now } : {}) })
           .where(eq(changeset.id, changesetId));
-        // В историю — только то, что действительно поменялось.
+        // Only what actually changed goes into history.
         const log = (kind: FeatureEventKind, data?: { from?: string | null; to?: string | null }) =>
           logEvent(tx, { changesetId, kind, actorId, data });
         if (body.status && body.status !== cs.status) await log('status_changed', { from: cs.status, to: body.status });
@@ -261,7 +261,7 @@ export const changesetRoutes: FastifyPluginAsync = async (app) => {
     return loadDto(app.db, id, changesetId);
   });
 
-  // Обновление от main. При конфликте фича не меняется.
+  // Update from main. On conflict the feature doesn't change.
   app.post('/spaces/:id/changesets/:changesetId/rebase', async (request, reply) => {
     const { id, changesetId } = changesetParams.parse(request.params);
     await requireSpace(request, id);
@@ -274,8 +274,8 @@ export const changesetRoutes: FastifyPluginAsync = async (app) => {
     return loadDto(app.db, id, changesetId);
   });
 
-  // Done — слияние в main: любой пользователь. Если у проекта есть репозиторий, main сразу выгружается
-  // в ветку проекта, а ветка фичи удаляется (если так настроено).
+  // Done is a merge into main: any user. If the project has a repo, main is exported right away
+  // to the project branch, and the feature branch is deleted (if configured).
   app.post('/spaces/:id/changesets/:changesetId/merge', async (request, reply) => {
     const { id, changesetId } = changesetParams.parse(request.params);
     const s = await requireSpace(request, id);
@@ -291,7 +291,7 @@ export const changesetRoutes: FastifyPluginAsync = async (app) => {
     return { ...(await loadDto(app.db, id, changesetId)), git } satisfies MergeResultDto;
   });
 
-  // Удаление ветки фичи в git. Черновик и main не меняются; следующая выгрузка фичи создаст ветку заново.
+  // Delete the feature's git branch. Draft and main don't change; the next feature export recreates the branch.
   app.delete('/spaces/:id/changesets/:changesetId/branch', async (request) => {
     const { id, changesetId } = changesetParams.parse(request.params);
     const s = await requireSpace(request, id);
@@ -302,7 +302,7 @@ export const changesetRoutes: FastifyPluginAsync = async (app) => {
     return loadDto(app.db, id, changesetId);
   });
 
-  // Вместе с фичей удаляется её ветка в git (если так настроено). Сбой git удаление фичи не останавливает.
+  // The feature's git branch is deleted with it (if configured). A git failure doesn't stop deleting the feature.
   app.delete('/spaces/:id/changesets/:changesetId', async (request, reply) => {
     const { id, changesetId } = changesetParams.parse(request.params);
     const s = await requireSpace(request, id);

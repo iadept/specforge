@@ -2,8 +2,8 @@ import { createInterface } from 'node:readline/promises';
 import { loadEnvFile } from './config.js';
 import { resetDatabase } from './db/index.js';
 
-// Полная очистка БД для разработки: `pnpm db:reset` (спросит подтверждение) или `pnpm db:reset --yes`.
-// После неё UI снова предложит создать первого администратора.
+// Full DB wipe for development: `pnpm db:reset` (asks for confirmation) or `pnpm db:reset --yes`.
+// Afterwards the UI offers to create the first admin again.
 loadEnvFile();
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -15,7 +15,7 @@ if (process.env.NODE_ENV === 'production') {
   process.exit(1);
 }
 
-// Пароль в выводе не показываем.
+// Don't show the password in the output.
 const target = new URL(url);
 target.password = '';
 const where = `${target.host}${target.pathname}`;

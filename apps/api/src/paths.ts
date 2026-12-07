@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// Ищет файл или каталог вверх от текущего модуля: путь одинаково работает из src/ (tsx) и из dist/ (сборка).
+// Searches up from the current module for a file or dir: works the same from src/ (tsx) and dist/ (build).
 export function findUp(name: string, from = dirname(fileURLToPath(import.meta.url))): string | null {
   let dir = from;
   for (;;) {

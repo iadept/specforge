@@ -2,7 +2,7 @@
 
 A documentation management system. Specforge keeps documentation as a tree of Markdown documents, makes it easy to edit, and mirrors it to git so that both people and AI agents in related projects work with plain files.
 
-The documents live in PostgreSQL, which is the source of truth; git is its mirror. See [ARCHITECTURE.md](ARCHITECTURE.md) for the design.
+The documents live in PostgreSQL, which is the source of truth; git is its mirror.
 
 ## Features
 

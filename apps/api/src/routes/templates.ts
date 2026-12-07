@@ -19,9 +19,9 @@ const toDto = (t: TemplateRow): TemplateDto => ({
   updatedAt: t.updatedAt.toISOString(),
 });
 
-// Шаблоны проекта. Ролей нет: видит и правит их любой пользователь.
+// Project templates. No roles: any user sees and edits them.
 export const templateRoutes: FastifyPluginAsync = async (app) => {
-  // Все шаблоны всех проектов — для страницы шаблонов в меню настроек.
+  // All templates of all projects, for the templates page in the settings menu.
   app.get('/templates', async (request): Promise<TemplateListItemDto[]> => {
     requireUser(request);
     const rows = await app.db

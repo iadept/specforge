@@ -1,6 +1,6 @@
 import { type RefObject, useEffect, useRef, useState } from 'react';
 
-// Выпадающее меню: закрывается кликом вне его и по Escape.
+// Dropdown menu: closes on an outside click and on Escape.
 export function useMenu<T extends HTMLElement = HTMLDivElement>(): {
   open: boolean;
   setOpen: (open: boolean | ((o: boolean) => boolean)) => void;

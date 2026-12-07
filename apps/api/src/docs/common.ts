@@ -10,16 +10,16 @@ export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 export type CreateNodeInput = z.infer<typeof createNodeBody>;
 export type UpdateNodeInput = z.infer<typeof updateNodeBody>;
 
-// Дерево, в котором работают маршруты документов: рабочее состояние main или черновик фичи.
+// Tree the document routes work in: main's working state or a feature draft.
 export interface DocScope {
   tree(): Promise<TreeNodeDto[]>;
-  // Узел в этом дереве; 404, если его здесь нет.
+  // Node in this tree; 404 if it isn't here.
   node(nodeId: string): Promise<TreeNodeDto>;
   create(input: CreateNodeInput, authorId: string): Promise<string>;
   update(nodeId: string, input: UpdateNodeInput, authorId: string): Promise<void>;
-  // Убирает узел и его потомков; история версий сохраняется.
+  // Removes the node and its descendants; version history is kept.
   remove(nodeId: string, authorId: string): Promise<void>;
-  // Какие версии узла видны в истории этого дерева.
+  // Which node versions are visible in this tree's history.
   history: SQL | undefined;
 }
 
@@ -37,7 +37,7 @@ export const versionColumns = {
 
 export const slugTakenError = () => conflict('slug_taken', 'This folder already has an item with this slug');
 
-// Куда можно перенести узел: только в папку и не внутрь самого себя.
+// Where a node can be moved: only into a folder and not inside itself.
 export function assertMoveTarget(moved: TreeNodeDto, target: TreeNodeDto | null) {
   if (!target) return;
   if (target.kind !== 'folder') throw new HttpError(400, 'parent_not_folder', 'Items can only be nested in a folder');
@@ -49,7 +49,7 @@ export function assertMoveTarget(moved: TreeNodeDto, target: TreeNodeDto | null)
 export const sortKeyAfter = (max: string | null | undefined) =>
   String((max ? Number.parseInt(max, 10) : 0) + SORT_STEP).padStart(SORT_KEY_WIDTH, '0');
 
-// Явно заданный slug должен быть свободен; выведенный из имени при совпадении получает суффикс.
+// An explicit slug must be free; one derived from the name gets a suffix on collision.
 export async function pickSlug(input: CreateNodeInput, taken: (slug: string) => Promise<boolean> | boolean) {
   let slug = input.slug ?? slugify(input.name!);
   if (await taken(slug)) {

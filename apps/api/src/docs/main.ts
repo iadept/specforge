@@ -32,7 +32,7 @@ async function loadNode(db: Db | Tx, spaceId: string, nodeId: string, lock = fal
   return found;
 }
 
-// Имя файла весит больше текста; дефисы — как пробелы, чтобы «card-payments» находилось по «payments».
+// File name weighs more than text; hyphens count as spaces so "card-payments" is found by "payments".
 export const searchVector = (slug: string, body: string) =>
   sql`setweight(to_tsvector('simple', ${slug.replace(/-/g, ' ')}), 'A') || to_tsvector('simple', ${body})`;
 
@@ -64,11 +64,11 @@ async function nextSortKey(tx: Tx, spaceId: string, parentId: string | null) {
   return sortKeyAfter(row?.max);
 }
 
-// Потомки узла по префиксу пути; slug состоит из [a-z0-9-], экранировать LIKE не нужно.
+// Node descendants by path prefix; slug consists of [a-z0-9-], so LIKE needs no escaping.
 const descendantsOf = (spaceId: string, path: string) =>
   and(eq(nodeCurrent.spaceId, spaceId), like(nodeCurrent.path, `${path}/%`));
 
-// Уникальность slug среди соседей держит индекс node_current_path_idx; гонку превращаем в 409.
+// Slug uniqueness among siblings is enforced by node_current_path_idx; a race becomes 409.
 async function guardSlug<T>(run: () => Promise<T>) {
   try {
     return await run();
@@ -78,7 +78,7 @@ async function guardSlug<T>(run: () => Promise<T>) {
   }
 }
 
-// Рабочее состояние main: node_current. Коммит в git — только по кнопке синхронизации.
+// Working state of main: node_current. Git commit only via the sync button.
 export function mainScope(db: Db, spaceId: string): DocScope {
   return {
     tree: () => currentNodes(db).where(eq(nodeCurrent.spaceId, spaceId)).orderBy(asc(nodeVersion.sortKey), asc(nodeVersion.slug)),
@@ -139,7 +139,7 @@ export function mainScope(db: Db, spaceId: string): DocScope {
             const target = parentId ? await loadNode(tx, spaceId, parentId) : null;
             assertMoveTarget(current, target);
             if (await slugTaken(tx, spaceId, parentId, slug, nodeId)) throw slugTakenError();
-            // Перенесённый узел встаёт последним в новой папке.
+            // A moved node goes last in the new folder.
             if (moved) sortKey = await nextSortKey(tx, spaceId, parentId);
             path = childPath(target?.path ?? null, slug);
             await tx
@@ -173,7 +173,7 @@ export function mainScope(db: Db, spaceId: string): DocScope {
         await tx.delete(nodeCurrent).where(or(eq(nodeCurrent.nodeId, nodeId), descendantsOf(spaceId, current.path)));
       }),
 
-    // Версии, созданные в черновиках фич, в историю main не попадают.
+    // Versions created in feature drafts don't appear in main's history.
     history: isNull(nodeVersion.changesetId),
   };
 }

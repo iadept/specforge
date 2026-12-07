@@ -13,7 +13,7 @@ import { conflict, forbidden, HttpError, notFound } from '../errors.js';
 const idParams = z.object({ id: z.string().uuid() });
 
 export const adminRoutes: FastifyPluginAsync = async (app) => {
-  // Активные пользователи для выбора (владелец фичи): видны всем, без статусов и прав.
+  // Active users for picking (feature owner): visible to everyone, without statuses or permissions.
   app.get('/users', async (request): Promise<UserSummaryDto[]> => {
     requireUser(request);
     return app.db.select({ id: user.id, name: user.name, email: user.email }).from(user).where(eq(user.status, 'active')).orderBy(asc(user.name));
@@ -36,7 +36,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           name: body.name,
           passwordHash: await hashPassword(body.password),
           isAdmin: body.isAdmin,
-          // Пароль задал администратор — пользователь сменит его при первом входе.
+          // Password set by an admin: the user will change it on first login.
           mustChangePassword: true,
         })
         .returning();
@@ -83,8 +83,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     return toUserDto(updated!);
   });
 
-  // «Log in as»: администратор входит под пользователем, чтобы увидеть систему его глазами.
-  // Под другим администратором войти нельзя — иначе по журналу не понять, кто что сделал.
+  // "Log in as": an admin logs in as a user to see the system through their eyes.
+  // Can't log in as another admin, otherwise the log wouldn't show who did what.
   app.post('/admin/users/:id/impersonate', async (request, reply) => {
     const auth = requireAdmin(request);
     const { id } = idParams.parse(request.params);
@@ -94,7 +94,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     if (target.isAdmin) throw forbidden("You can't log in as another administrator");
     if (target.status !== 'active') throw new HttpError(400, 'user_blocked', "You can't log in as a blocked user");
 
-    // Своя сессия администратора закрывается: вернуться можно кнопкой в баннере, она откроет новую.
+    // The admin's own session is closed: the banner button returns, opening a new one.
     await deleteSession(app.db, auth.token);
     const { token, expiresAt } = await createSession(app.db, target.id, app.config.sessionTtlDays, auth.user.id);
     setSessionCookie(reply, token, expiresAt);

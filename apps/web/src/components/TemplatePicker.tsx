@@ -5,7 +5,7 @@ import { useTemplates } from '../space';
 
 type Props = { spaceId: string; onPick: (template: TemplateDto) => void; onClose: () => void };
 
-// Диалог выбора шаблона проекта: поиск по названию, стрелки и Enter. Выбранный вставляется в позицию курсора.
+// Dialog for picking a project template: search by name, arrows and Enter. The chosen one is inserted at the cursor.
 export function TemplatePicker({ spaceId, onPick, onClose }: Props) {
   const templates = useTemplates(spaceId);
   const [query, setQuery] = useState('');

@@ -5,7 +5,7 @@ import type { DocDto, GitTokenStatusDto, SyncResultDto, SyncStatusDto, TreeNodeD
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { client, createUser, login, setupApp } from './helpers.js';
 
-// Поддельный GitHub: репозиторий acme/docs с веткой main. Коммиты и деревья — снимки файлов.
+// Fake GitHub: repo acme/docs with a main branch. Commits and trees are file snapshots.
 const REPO = 'acme/docs';
 const sha = (s: string) => createHash('sha1').update(s).digest('hex');
 type Files = Map<string, string>;
@@ -33,7 +33,7 @@ function push(change: Record<string, string | null>) {
   head = putCommit(files, head);
 }
 const files = () => trees.get(commits.get(head!)!.tree)!;
-// Коммиты, созданные системой (не push из теста).
+// Commits created by the system (not pushed by the test).
 const ours = () => [...commits.values()].filter((c) => c.author);
 
 let github: Server;
@@ -60,7 +60,7 @@ beforeAll(async () => {
       const rest = p.slice(base.length);
       let m: RegExpMatchArray | null;
 
-      // Список веток: в фейке она одна.
+      // Branch list: the fake has just one.
       if (req.method === 'GET' && rest.startsWith('/branches')) return json(head ? [{ name: 'main' }] : []);
       if (req.method === 'GET' && rest === '/git/ref/heads/main') {
         if (!commits.size) return json({ message: 'Git Repository is empty.' }, 409);
@@ -98,7 +98,7 @@ beforeAll(async () => {
         return json({ sha: id, html_url: `${githubUrl}/${REPO}/commit/${id}` }, 201);
       }
       if (req.method === 'PATCH' && rest === '/git/refs/heads/main') {
-        // Кто-то успел запушить между чтением ветки и переводом ref.
+        // Someone pushed between reading the branch and moving the ref.
         if (forcedRace) push({ 'race.md': 'race\n' });
         if (commits.get(body.sha)!.parent !== head) return json({ message: 'Update is not a fast forward' }, 422);
         head = body.sha;
@@ -159,7 +159,7 @@ describe('github token', () => {
 
     const classic = (await s.ownerApi.put(s.token, { token: 'tok' })).json() as GitTokenStatusDto;
     expect(classic.connection).toMatchObject({ username: 'octo', name: 'octo', scopes: ['repo', 'read:org'], expiresAt: '2027-01-01' });
-    // Fine-grained токен: ни scopes, ни срока GitHub не сообщает.
+    // Fine-grained token: GitHub reports neither scopes nor expiry.
     const fine = (await s.ownerApi.put(s.token, { token: 'fine' })).json() as GitTokenStatusDto;
     expect(fine.connection).toMatchObject({ scopes: null, expiresAt: null });
   });
@@ -183,7 +183,7 @@ describe('github sync', () => {
     await s.ownerApi.post(`${s.base}/nodes`, { parentId: pay.id, kind: 'doc', name: 'Card', body: 'v1' });
     const old = (await s.ownerApi.post(`${s.base}/nodes`, { parentId: null, kind: 'doc', name: 'Old', body: 'old' })).json() as DocDto;
 
-    // Пустой репозиторий: первый файл — через Contents API, остальные — коммитом поверх.
+    // Empty repo: first file via the Contents API, the rest in a commit on top.
     const first = await s.sync();
     expect(first).toMatchObject({ pushed: 3, commitSha: head, commitUrl: `${githubUrl}/${REPO}/commit/${head}` });
     expect([...files().keys()].sort()).toEqual(['old.md', 'pay/card.md', 'pay/index.md']);
@@ -198,7 +198,7 @@ describe('github sync', () => {
     expect([...files().keys()].sort()).toEqual(['README.md', 'pay/card.md', 'pay/index.md', 'pay/new.md']);
     expect(Object.keys(byPath(await s.tree())).sort()).toEqual(['pay', 'pay/card', 'pay/new']);
 
-    // Перенос папки в UI: старые файлы удалены, новые созданы одним коммитом.
+    // Folder move in the UI: old files deleted, new ones created in one commit.
     await s.ownerApi.patch(`${s.base}/nodes/${pay.id}`, { baseVersionId: byPath(await s.tree()).pay!.versionId, slug: 'payments' });
     expect((await s.sync()).pushed).toBe(3);
     expect([...files().keys()].sort()).toEqual(['README.md', 'payments/card.md', 'payments/index.md', 'payments/new.md']);
@@ -217,7 +217,7 @@ describe('github sync', () => {
     expect(res.json().error).toBe('branch_moved');
     expect(files().has('race.md')).toBe(true);
     expect(files().has('b.md')).toBe(false);
-    // Синхронизация откатилась целиком: правка всё ещё ждёт выгрузки.
+    // The sync rolled back entirely: the edit is still waiting to be pushed.
     forcedRace = false;
     expect((await s.status()).pendingChanges).toBe(1);
   });

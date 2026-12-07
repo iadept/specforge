@@ -2,7 +2,7 @@ import { Outlet } from 'react-router';
 import { DocTree } from '../components/DocTree';
 import { useCanEdit, useDocRef, useSpace } from '../space';
 
-// Рабочее место проекта: слева во всю высоту дерево документов (одно и то же в main и в фиче), справа рабочая область.
+// Project workspace: the full-height document tree on the left (the same in main and in a feature), workspace on the right.
 export function SpaceLayout() {
   const ref = useDocRef();
   const space = useSpace(ref.spaceId);

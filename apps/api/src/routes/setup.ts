@@ -8,13 +8,13 @@ import { user } from '../db/schema.js';
 import { toMeDto } from '../dto.js';
 import { conflict } from '../errors.js';
 
-// Ключ advisory-блокировки: два одновременных запроса не создадут двух первых администраторов.
+// Advisory lock key: two concurrent requests won't create two first admins.
 const SETUP_LOCK = 0x5ef0_0001;
 
 const hasUsers = async (db: Pick<Db, 'select'>) => (await db.select({ id: user.id }).from(user).limit(1)).length > 0;
 
-// Первый запуск: пока в системе нет ни одного пользователя,
-// первого администратора можно создать из UI. После этого маршрут закрыт навсегда.
+// First run: while the system has no users,
+// the first admin can be created from the UI. After that the route is closed for good.
 export const setupRoutes: FastifyPluginAsync = async (app) => {
   app.get('/setup', async (): Promise<SetupStatusDto> => ({ needed: !(await hasUsers(app.db)) }));
 
@@ -26,7 +26,7 @@ export const setupRoutes: FastifyPluginAsync = async (app) => {
       if (await hasUsers(tx)) throw conflict('setup_done', 'The system is already set up. Sign in instead.');
       const [row] = await tx
         .insert(user)
-        // Пароль выбран самим администратором, менять его при входе не нужно.
+        // Password chosen by the admin themselves, no need to change it on login.
         .values({ email: body.email, name: body.name, passwordHash, isAdmin: true })
         .returning();
       return row!;

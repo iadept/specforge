@@ -30,7 +30,7 @@ const toSpaceDto = (s: SpaceRow): SpaceDto => ({
   featureDoneCommitMessage: s.featureDoneCommitMessage,
 });
 
-// Сводка для карточек в списке проектов: черновики по статусам, последняя правка.
+// Summary for cards in the project list: drafts by status, last edit.
 async function spaceCards(db: Db, rows: SpaceRow[]): Promise<SpaceCardDto[]> {
   const ids = rows.map((r) => r.id);
   if (!ids.length) return [];
@@ -71,20 +71,20 @@ async function spaceCards(db: Db, rows: SpaceRow[]): Promise<SpaceCardDto[]> {
   });
 }
 
-// Git-папка на сервере доступна, только если задан GIT_LOCAL_ROOT.
+// A git folder on the server is available only if GIT_LOCAL_ROOT is set.
 function assertProviderAvailable(provider: SpaceRow['gitProvider'], gitLocalRoot: string | undefined) {
   if (provider === 'local' && !gitLocalRoot) {
     throw new HttpError(400, 'local_git_unavailable', 'Local git folders are not enabled on this server (GIT_LOCAL_ROOT)');
   }
 }
 
-// Какой репозиторий синхронизируется: при его смене прежняя точка сверки к новому не относится.
+// Which repo is synced: when it changes, the old sync point doesn't apply to the new one.
 type RepoFields = Pick<SpaceRow, 'gitProvider' | 'gitHostUrl' | 'gitlabProjectId' | 'githubRepo' | 'localRepoPath'>;
 const repoIdentity = (s: RepoFields) =>
   s.gitProvider === 'local'
     ? `local:${s.localRepoPath}`
     : `${hostIdentity(s)}/${s.gitProvider === 'gitlab' ? s.gitlabProjectId : s.githubRepo}`;
-// Токен действует на одном хостинге: при смене хостинга или его адреса прежний токен удаляется.
+// A token works on one hosting: when the hosting or its URL changes, the old token is deleted.
 const hostIdentity = (s: RepoFields) => `${s.gitProvider}:${gitHostUrl(s.gitProvider, s.gitHostUrl)}`;
 
 export async function loadSpace(db: Db, id: string) {
@@ -93,12 +93,12 @@ export async function loadSpace(db: Db, id: string) {
   return found;
 }
 
-// Папку на диске сервера указывает только администратор: иначе любой мог бы направить проект в чужой репозиторий.
+// Only an admin sets the folder on the server's disk: otherwise anyone could point a project at someone else's repo.
 function assertCanSetLocalPath(request: FastifyRequest) {
   if (!requireUser(request).user.isAdmin) throw forbidden('Only an administrator can set the server git folder');
 }
 
-// Ролей в проектах нет: любой пользователь видит, создаёт и настраивает любой проект.
+// No roles in projects: any user sees, creates and configures any project.
 export const spaceRoutes: FastifyPluginAsync = async (app) => {
   app.get('/spaces', async (request) => {
     requireUser(request);
@@ -144,7 +144,7 @@ export const spaceRoutes: FastifyPluginAsync = async (app) => {
     if (Object.values(body).every((v) => v === undefined)) return toSpaceDto(current);
     if (body.gitProvider && body.gitProvider !== current.gitProvider) assertProviderAvailable(body.gitProvider, app.config.gitLocalRoot);
     if (body.localRepoPath !== undefined && body.localRepoPath !== current.localRepoPath) assertCanSetLocalPath(request);
-    // Адрес одного хостинга другому не подходит: без нового адреса берётся умолчание (gitlab.com, github.com).
+    // One hosting's URL doesn't fit another: without a new URL the default is used (gitlab.com, github.com).
     const values = body.gitProvider && body.gitProvider !== current.gitProvider && body.gitHostUrl === undefined ? { ...body, gitHostUrl: null } : body;
     const updated = await app.db.transaction(async (tx) => {
       const [row] = await tx.update(space).set(values).where(eq(space.id, id)).returning();

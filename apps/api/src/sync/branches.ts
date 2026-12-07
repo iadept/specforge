@@ -9,9 +9,9 @@ import type { DocsRepo } from './repo.js';
 
 type Author = { id: string };
 
-// Ветки репозитория, у которых ещё нет фичи, становятся новыми фичами (concept/git.md, «Sync on project»).
-// Название фичи — имя ветки, а черновик — файлы ветки, которые отличаются от main. Ветки, с которыми
-// уже связана какая-то фича, не трогаются. Вызывать после syncMain: тогда ветка по умолчанию совпадает с main.
+// Repo branches that have no feature yet become new features (concept/git.md, "Sync on project").
+// Feature name is the branch name; the draft is the branch files that differ from main. Branches already
+// linked to a feature are left alone. Call after syncMain: then the default branch matches main.
 export async function syncBranches(db: Db, spaceId: string, repo: DocsRepo, author: Author) {
   const result = { created: [] as string[], failed: [] as string[] };
   const [s] = await db.select({ defaultBranch: space.defaultBranch }).from(space).where(eq(space.id, spaceId));
@@ -33,13 +33,13 @@ export async function syncBranches(db: Db, spaceId: string, repo: DocsRepo, auth
   return result;
 }
 
-// false — фича с этой веткой уже появилась (параллельная синхронизация).
+// false: a feature with this branch already exists (concurrent sync).
 async function importBranch(db: Db, spaceId: string, repo: DocsRepo, base: string, branch: string, author: Author) {
   const head = await repo.branchHead(branch);
   if (!head) return false;
 
   const created = await db.transaction(async (tx) => {
-    // Параллельные синхронизации одного проекта не создают две фичи на ветку.
+    // Concurrent syncs of one project do not create two features per branch.
     await tx.select({ id: space.id }).from(space).where(eq(space.id, spaceId)).for('update');
     const [taken] = await tx
       .select({ id: changeset.id })
@@ -60,15 +60,15 @@ async function importBranch(db: Db, spaceId: string, repo: DocsRepo, base: strin
   try {
     await fillDraft(repo, featureScope(db, created), base, head, author.id);
   } catch (err) {
-    // Недоимпортированную фичу не оставляем: следующая синхронизация попробует ветку заново.
+    // Don't keep a half-imported feature: the next sync will retry the branch.
     await deleteChangeset(db, spaceId, created.id);
     throw err;
   }
   return true;
 }
 
-// Правки ветки относительно ветки по умолчанию → черновик фичи.
-// Возвращает, сколько файлов затронуто.
+// Branch changes relative to the default branch -> feature draft.
+// Returns how many files were touched.
 export async function fillDraft(repo: DocsRepo, scope: DocScope, base: string, head: string, authorId: string) {
   const { diffs } = await repo.compare(base, head);
   const depth = (f: FileNode) => f.path.split('/').length;
@@ -84,7 +84,7 @@ export async function fillDraft(repo: DocsRepo, scope: DocScope, base: string, h
     if (target) changed.push({ file: d.new_path, target });
   }
 
-  // Папка без index.md, в которой лежат файлы ветки.
+  // Folder without index.md that contains branch files.
   const ensureFolder = async (path: string): Promise<string> => {
     const found = (await scope.tree()).find((n) => n.path === path);
     if (found) {
@@ -96,14 +96,14 @@ export async function fillDraft(repo: DocsRepo, scope: DocScope, base: string, h
     return scope.create({ parentId, kind: 'folder', slug: path.slice(slash + 1), body: '' }, authorId);
   };
 
-  // Сначала папки и мелкие пути: так родитель всегда создаётся раньше потомков.
+  // Folders and shorter paths first: a parent is always created before its children.
   changed.sort((a, b) => depth(a.target) - depth(b.target) || Number(b.target.kind === 'folder') - Number(a.target.kind === 'folder'));
   for (const { file, target } of changed) {
     const body = parseFile(await repo.readFile(file, head));
     const existing = (await scope.tree()).find((n) => n.path === target.path);
     if (existing) {
       if (existing.kind !== target.kind) throw conflict('path_taken', `${target.path} has a different type in the branch`);
-      // Правка с тем же текстом — пустая операция.
+      // An edit with the same text is a no-op.
       await scope.update(existing.id, { baseVersionId: existing.versionId, body }, authorId);
       continue;
     }
@@ -112,8 +112,8 @@ export async function fillDraft(repo: DocsRepo, scope: DocScope, base: string, h
     await scope.create({ parentId, kind: target.kind, slug: target.path.slice(slash + 1), body }, authorId);
   }
 
-  // Удалённое в ветке: сначала самое глубокое. Узла уже может не быть — его унесла удаляемая папка.
-  // Папку с удалённым index.md убираем, только если в ветке в ней больше ничего нет.
+  // Deleted in the branch: deepest first. The node may already be gone, removed with a deleted folder.
+  // A folder whose index.md was deleted is removed only if nothing else is left in it in the branch.
   const inBranch = removed.some((r) => r.kind === 'folder') ? (await repo.listFiles(head)).filter((f) => managedFile(f)) : [];
   for (const target of removed.sort((a, b) => depth(b) - depth(a))) {
     if (target.kind === 'folder' && inBranch.some((f) => f.startsWith(`${target.path}/`))) continue;

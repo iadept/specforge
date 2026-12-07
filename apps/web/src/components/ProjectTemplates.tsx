@@ -9,13 +9,13 @@ import type { EditorMode, MarkdownEditorHandle } from './MarkdownEditor';
 
 const MarkdownEditor = lazy(() => import('./MarkdownEditor'));
 
-// «new» — форма нового шаблона; null — ничего не выбрано.
+// "new" is the new template form; null means nothing is selected.
 type Selected = string | 'new' | null;
 
-// Шаблоны проекта в настройках: слева список, справа выбранный шаблон.
+// Project templates in settings: list on the left, selected template on the right.
 export function ProjectTemplates({ spaceId }: { spaceId: string }) {
   const templates = useTemplates(spaceId);
-  // ?template=<id> открывает шаблон сразу (ссылка со страницы всех шаблонов).
+  // ?template=<id> opens the template right away (link from the all-templates page).
   const [params, setParams] = useSearchParams();
   const selected: Selected = params.get('template');
   const select = (next: Selected) =>
@@ -69,7 +69,7 @@ export function ProjectTemplates({ spaceId }: { spaceId: string }) {
   );
 }
 
-// Новый (template не задан) или существующий шаблон: название и Markdown.
+// New (template not set) or existing template: name and Markdown.
 function TemplateForm({
   spaceId,
   template,
@@ -92,7 +92,7 @@ function TemplateForm({
     mutationFn: (values: TemplateBody) =>
       template ? api.patch<TemplateDto>(`${base}/${template.id}`, values) : api.post<TemplateDto>(base, values),
     onSuccess: (saved) => {
-      // Сразу в списке, чтобы новый шаблон открылся без ожидания перезапроса.
+      // Into the list right away, so the new template opens without waiting for a refetch.
       queryClient.setQueryData<TemplateDto[]>(templatesKey(spaceId), (old) => old && [...old.filter((t) => t.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name)));
       queryClient.invalidateQueries({ queryKey: templatesKey(spaceId) });
       queryClient.invalidateQueries({ queryKey: ['templates'] });
@@ -109,7 +109,7 @@ function TemplateForm({
   });
 
   const dirty = !template || name !== template.name || body !== template.body;
-  // Визуальный редактор отдаёт текст с задержкой: перед сохранением и сменой режима забираем его напрямую.
+  // The visual editor returns text with a delay: before saving or switching modes, take it directly.
   const submit = () => save.mutate({ name, body: editor.current?.flush() ?? body });
   const switchMode = (next: EditorMode) => {
     if (next === mode) return;
@@ -121,7 +121,7 @@ function TemplateForm({
   };
 
   return (
-    // Не <form>: кнопки внутри визуального редактора не должны отправлять форму.
+    // Not a <form>: buttons inside the visual editor must not submit a form.
     <div className="template-form">
       <label>
         Name

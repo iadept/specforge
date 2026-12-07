@@ -5,7 +5,7 @@ export class RequestError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
-    // Тело ответа целиком: у некоторых ошибок есть подробности (например, конфликты слияния).
+    // The whole response body: some errors carry details (e.g. merge conflicts).
     readonly body: unknown = null,
   ) {
     super(message);

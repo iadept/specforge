@@ -3,14 +3,14 @@ import type { FastifyRequest } from 'fastify';
 import { space } from '../db/schema.js';
 import { forbidden, HttpError, notFound, unauthorized } from '../errors.js';
 
-// Маршруты, доступные, пока пользователь не сменил выданный пароль.
+// Routes available until the user changes the issued password.
 const PASSWORD_CHANGE_ALLOWED = new Set(['GET /api/me', 'POST /api/auth/change-password', 'POST /api/auth/logout']);
 
 export function requireUser(request: FastifyRequest) {
   const auth = request.auth;
   if (!auth) throw unauthorized();
   const route = `${request.method} ${request.routeOptions.url}`;
-  // Администратор под пользователем его пароль не меняет и работает без этого ограничения.
+  // An admin acting as the user doesn't change their password and bypasses this restriction.
   if (auth.user.mustChangePassword && !auth.impersonator && !PASSWORD_CHANGE_ALLOWED.has(route)) {
     throw new HttpError(403, 'password_change_required', 'Change your password first');
   }
@@ -23,7 +23,7 @@ export function requireAdmin(request: FastifyRequest) {
   return auth;
 }
 
-// Ролей в проектах нет: любой вошедший пользователь читает и правит любой проект. Возвращает сам проект.
+// No project roles: any logged-in user reads and edits any project. Returns the project itself.
 export async function requireSpace(request: FastifyRequest, spaceId: string) {
   requireUser(request);
   const [found] = await request.server.db.select().from(space).where(eq(space.id, spaceId)).limit(1);

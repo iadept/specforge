@@ -3,7 +3,7 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     globalSetup: './test/global-setup.ts',
-    // Все файлы работают с одной тестовой БД.
+    // All files share one test DB.
     fileParallelism: false,
   },
 });

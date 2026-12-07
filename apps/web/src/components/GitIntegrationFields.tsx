@@ -2,10 +2,10 @@ import { DEFAULT_GIT_HOSTS, GIT_PROVIDER_LABELS, GIT_PROVIDERS, type GitProvider
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api';
 
-// Интеграция проекта с git в форме: хостинг и его поля строками, как их ввёл пользователь.
+// The project's git integration in a form: host and its fields as strings, as the user entered them.
 export type GitIntegration = {
   gitProvider: GitProvider;
-  // Пусто — адрес по умолчанию (gitlab.com, github.com).
+  // Empty means the default address (gitlab.com, github.com).
   gitHostUrl: string;
   gitlabProjectId: string;
   githubRepo: string;
@@ -25,7 +25,7 @@ export function integrationOf(s: SpaceDto): GitIntegration {
   };
 }
 
-// Тело запроса. Папку на сервере меняет только администратор: без права её не присылаем.
+// Request body. Only an admin changes the server folder: without that right we don't send it.
 export function integrationBody(v: GitIntegration, canSetLocalPath: boolean) {
   return {
     gitProvider: v.gitProvider,
@@ -50,15 +50,15 @@ export function GitIntegrationFields(props: {
   value: GitIntegration;
   onChange: (v: GitIntegration) => void;
   isAdmin: boolean;
-  // Предупредить, что смена хостинга удалит токен проекта.
+  // Warn that changing the host will delete the project token.
   editing?: boolean;
-  // Класс подписей: в диалоге — «field».
+  // Label class: "field" in a dialog.
   labelClass?: string;
 }) {
   const { value: v, onChange, isAdmin, editing, labelClass } = props;
   const info = useServerInfo().data;
   const set = (patch: Partial<GitIntegration>) => onChange({ ...v, ...patch });
-  // Локальную папку можно оставить, если она уже выбрана, даже когда на сервере её выключили.
+  // A local folder can be kept if already selected, even when the server has disabled it.
   const localOff = info ? !info.localGit && v.gitProvider !== 'local' : false;
 
   return (
@@ -75,7 +75,7 @@ export function GitIntegrationFields(props: {
               className={`tab ${v.gitProvider === p ? 'active' : ''}`}
               disabled={p === 'local' && localOff}
               title={p === 'local' && localOff ? 'Not enabled on this server (GIT_LOCAL_ROOT)' : undefined}
-              // Адрес одного хостинга другому не подходит.
+              // One host's address doesn't fit another.
               onClick={() => p !== v.gitProvider && set({ gitProvider: p, gitHostUrl: '' })}
             >
               {GIT_PROVIDER_LABELS[p]}

@@ -2,7 +2,7 @@ import { type GitConnectionDto, GIT_PROVIDER_LABELS, type GitTokenStatusDto } fr
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api';
 
-// Где создать токен и какие права ему нужны: у GitLab форма открывается с заполненными названием и scope.
+// Where to create the token and what scopes it needs: GitLab opens the form with the name and scope prefilled.
 export const TOKEN_HELP = {
   gitlab: {
     newTokenUrl: (host: string) => `${host}/-/user_settings/personal_access_tokens?name=Specforge&scopes=api`,
@@ -30,7 +30,7 @@ export function useGitToken(spaceId: string) {
   return useQuery({ queryKey: gitTokenKey(spaceId), queryFn: () => api.get<GitTokenStatusDto>(`/spaces/${spaceId}/git-token`) });
 }
 
-// Чей токен и до когда: «@docs-bot · Docs Bot · scopes: api · expires 2027-01-01 · added by Ann».
+// Whose token and until when: "@docs-bot · Docs Bot · scopes: api · expires 2027-01-01 · added by Ann".
 export function TokenSummary({ c }: { c: GitConnectionDto }) {
   return (
     <div className="profile-name">
@@ -50,7 +50,7 @@ export function TokenSummary({ c }: { c: GitConnectionDto }) {
   );
 }
 
-// Токен в форме Edit: пусто — оставить прежний. При смене хостинга или адреса прежний токен сервер удалит.
+// Token in the Edit form: empty keeps the current one. When the host or address changes, the server deletes the old token.
 export function GitTokenField(props: {
   provider: 'gitlab' | 'github';
   hostUrl: string;
@@ -63,7 +63,7 @@ export function GitTokenField(props: {
 }) {
   const { provider, hostUrl, hostChanged, value, onChange, remove, onRemoveChange } = props;
   const help = TOKEN_HELP[provider];
-  // Токен прежнего хостинга после сохранения пропадёт — показывать его как текущий не нужно.
+  // The old host's token goes away after saving, so don't show it as current.
   const current = hostChanged ? null : props.current;
 
   return (

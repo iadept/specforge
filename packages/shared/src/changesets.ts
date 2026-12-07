@@ -3,7 +3,7 @@ import type { NodeKind } from './docs.js';
 
 export const CHANGESET_STATUSES = ['draft', 'in_progress', 'done'] as const;
 export type ChangesetStatus = (typeof CHANGESET_STATUSES)[number];
-// Слитая фича только читается.
+// A merged feature is read-only.
 export const CLOSED_CHANGESET_STATUSES: readonly ChangesetStatus[] = ['done'];
 
 export const CHANGE_OPS = ['create', 'update', 'move', 'delete'] as const;
@@ -14,10 +14,10 @@ export const createChangesetBody = z.object({
 });
 export type CreateChangesetBody = z.infer<typeof createChangesetBody>;
 
-// Статус, который можно выставить руками. done ставит только слияние в main.
+// Status that can be set by hand. Only merging into main sets done.
 export const MANUAL_CHANGESET_STATUSES = ['draft', 'in_progress'] as const satisfies readonly ChangesetStatus[];
 
-// Смена названия, статуса, владельца (автора) и описания фичи.
+// Change a feature's name, status, owner (author) and description.
 export const updateChangesetBody = z
   .object({
     title: z.string().trim().min(1).max(200),
@@ -31,17 +31,17 @@ export type UpdateChangesetBody = z.infer<typeof updateChangesetBody>;
 export type ChangesetDto = {
   id: string;
   title: string;
-  // Markdown; пустая строка — описания нет.
+  // Markdown; empty string means no description.
   description: string;
   status: ChangesetStatus;
   authorId: string | null;
   authorName: string | null;
   changeCount: number;
-  // Ветка в репозитории документации; появляется при передаче в разработку.
+  // Branch in the docs repository; appears when handed off to development.
   gitBranch: string | null;
-  // Ветка не создана; в черновике есть правки, которых нет в ветке; ветка совпадает с черновиком.
+  // Branch not created; draft has edits the branch lacks; branch matches the draft.
   gitState: 'not_in_git' | 'changed' | 'synced';
-  // В ветке есть коммит, которого нет в черновике (добавлен в git мимо Specforge): Sync перезапишет его.
+  // Branch has a commit the draft lacks (added in git bypassing Specforge): Sync will overwrite it.
   branchAhead: boolean;
   createdAt: string;
   updatedAt: string;
@@ -51,32 +51,32 @@ export type ChangeDto = {
   nodeId: string;
   op: ChangeOp;
   kind: NodeKind;
-  // Путь в дереве фичи; у удалённого узла — путь в базовом снимке. Имя узла — последняя часть пути.
+  // Path in the feature tree; for a deleted node, the path in the base snapshot. Node name is the last path segment.
   path: string;
 };
 
 export type ChangesetDetailDto = ChangesetDto & {
   changes: ChangeDto[];
-  // Сколько документов main изменилось после старта фичи: их можно подтянуть кнопкой «Update from main».
+  // How many main documents changed since the feature started: they can be pulled in with the "Update from main" button.
   mainChanges: number;
 };
 
-// Правка узла как файлы репозитория до и после: в базовом снимке и в фиче.
+// A node edit as repository files before and after: in the base snapshot and in the feature.
 export type FileDiffDto = {
   nodeId: string;
   op: ChangeOp;
   kind: NodeKind;
-  // null — файла нет: узел создан (oldFile) или удалён (newFile) в фиче.
+  // null means no file: the node was created (oldFile) or deleted (newFile) in the feature.
   oldFile: string | null;
   newFile: string | null;
   oldText: string;
   newText: string;
 };
 
-// Почему узел не слился: изменён и в main, и в фиче, или дерево после слияния не сходится.
+// Why a node didn't merge: changed in both main and the feature, or the tree doesn't add up after merging.
 export type MergeConflictDto = { file: string; reason: string };
 
-// История фичи: что и кто в ней делал.
+// Feature history: what was done in it and by whom.
 export const FEATURE_EVENT_KINDS = [
   'created',
   'doc_created',
@@ -93,17 +93,17 @@ export type FeatureEventKind = (typeof FEATURE_EVENT_KINDS)[number];
 export type FeatureEventDto = {
   id: string;
   kind: FeatureEventKind;
-  // null — пользователь удалён.
+  // null means the user was deleted.
   actorName: string | null;
   createdAt: string;
-  // Документ и его версия (для doc_*); путь — на момент события, имя файла — его последняя часть.
+  // Document and its version (for doc_*); path as of the event, file name is its last segment.
   nodeId: string | null;
   versionId: string | null;
   path: string | null;
-  // Было и стало: статус или имя владельца.
+  // Before and after: status or owner name.
   from: string | null;
   to: string | null;
-  // Сколько документов затронуто (rebased, merged).
+  // How many documents were affected (rebased, merged).
   count: number | null;
 };
 

@@ -3,7 +3,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { requireUser } from '../auth/guards.js';
 
 export const serverInfoRoutes: FastifyPluginAsync = async (app) => {
-  // Без входа: только версия, ничего о настройках сервера.
+  // No auth: only the version, nothing about server settings.
   app.get('/health', async (): Promise<HealthDto> => ({ status: 'ok', version: APP_VERSION }));
 
   app.get('/server-info', async (request): Promise<ServerInfoDto> => {

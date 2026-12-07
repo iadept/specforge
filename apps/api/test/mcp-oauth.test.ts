@@ -100,7 +100,7 @@ describe('MCP login in the browser', () => {
       ...form({ grant_type: 'refresh_token', refresh_token, client_id: clientId }),
     });
     expect(refreshed.statusCode).toBe(200);
-    // Старый refresh-токен после обмена больше не действует.
+    // The old refresh token no longer works after the exchange.
     const again = await ctx.app.inject({
       method: 'POST',
       url: '/oauth/token',
@@ -121,7 +121,7 @@ describe('MCP login in the browser', () => {
     const clientId = await registerClient();
     const code = codeFrom(await signIn(clientId));
     expect((await exchange(clientId, code, 'x'.repeat(50))).statusCode).toBe(400);
-    // Неудачная попытка код сжигает.
+    // A failed attempt burns the code.
     expect((await exchange(clientId, code)).statusCode).toBe(400);
 
     const code2 = codeFrom(await signIn(clientId));

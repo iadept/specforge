@@ -10,10 +10,10 @@ export const CODE_TTL_SEC = 10 * 60;
 export const hashSecret = (secret: string) => createHash('sha256').update(secret).digest('hex');
 export const newSecret = () => randomBytes(32).toString('base64url');
 
-// PKCE S256: base64url(sha256(verifier)) должен совпасть с challenge из запроса авторизации.
+// PKCE S256: base64url(sha256(verifier)) must match the challenge from the authorization request.
 export const pkceChallenge = (verifier: string) => createHash('sha256').update(verifier).digest('base64url');
 
-// Выдаёт пару access + refresh; в БД лежат только хеши.
+// Issues an access + refresh pair; only hashes are stored in the DB.
 export async function issueTokens(db: Db, clientId: string, userId: string) {
   const access = newSecret();
   const refresh = newSecret();
@@ -25,7 +25,7 @@ export async function issueTokens(db: Db, clientId: string, userId: string) {
   return { access_token: access, token_type: 'Bearer', expires_in: ACCESS_TTL_SEC, refresh_token: refresh };
 }
 
-// Пользователь по access-токену; заблокированные пользователи доступ теряют сразу.
+// User by access token; blocked users lose access immediately.
 export async function findTokenUser(db: Db, token: string) {
   const [row] = await db
     .select({ user })

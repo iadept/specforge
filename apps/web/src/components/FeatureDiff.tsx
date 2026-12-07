@@ -7,7 +7,7 @@ import { ChangeMark } from './Badges';
 
 const SIGNS = { context: ' ', add: '+', remove: '−' } as const;
 
-// Правки фичи построчно, файлами репозитория (Figma: Review · before merge, DiffLine).
+// Feature changes line by line, by repository file (Figma: Review · before merge, DiffLine).
 export function FeatureDiff({ docRef }: { docRef: DocRef }) {
   const { spaceId, featureId } = docRef;
   const diff = useQuery({

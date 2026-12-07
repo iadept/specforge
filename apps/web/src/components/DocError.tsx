@@ -2,8 +2,8 @@ import { Link } from 'react-router';
 import { RequestError } from '../api';
 import { type DocRef, docUrl, uiBase } from '../space';
 
-// Документа нет в открытом дереве. В фиче это обычно значит, что его добавили в main
-// уже после старта фичи: фича видит main таким, каким он был в момент её создания.
+// The document is not in the open tree. In a feature this usually means it was added to main
+// after the feature started: a feature sees main as it was when the feature was created.
 export function DocError({ docRef, nodeId, error }: { docRef: DocRef; nodeId: string; error: Error }) {
   const missing = error instanceof RequestError && error.status === 404;
   if (!missing || !docRef.featureId) return <p className="doc error">{error.message}</p>;

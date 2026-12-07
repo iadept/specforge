@@ -5,12 +5,12 @@ import type { DocDto, SyncResultDto, SyncStatusDto, TreeNodeDto } from '@specfor
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { client, createUser, login, setupApp } from './helpers.js';
 
-// Поддельный GitLab: один проект 42 с веткой main и историей коммитов (снимки файлов).
+// Fake GitLab: one project 42 with a main branch and commit history (file snapshots).
 const PROJECT = 42;
 type Commit = { parent: string | null; files: Map<string, string> };
 const commits = new Map<string, Commit>();
 let head: string | null = null;
-// Коммиты, созданные через API, как их получил GitLab.
+// Commits created via the API, as GitLab received them.
 let pushed: { message: string; author_email: string; actions: { action: string; file_path: string; previous_path?: string }[] }[] = [];
 
 function push(change: Record<string, string | null>) {
@@ -41,7 +41,7 @@ beforeAll(async () => {
         const body = JSON.parse(raw);
         const files = new Map(head ? commits.get(head)!.files : []);
         const change: Record<string, string | null> = {};
-        // Как GitLab: create — только нового файла, остальное — только существующего.
+        // Like GitLab: create only for new files, other actions only for existing ones.
         for (const a of body.actions) {
           const exists = (f: string) => (f in change ? change[f] !== null : files.has(f));
           if (a.action === 'create' ? exists(a.file_path) : !exists(a.previous_path ?? a.file_path)) {
@@ -59,7 +59,7 @@ beforeAll(async () => {
     const p = url.pathname;
     if (p === '/api/v4/user') return json({ id: 1, username: 'owner', name: 'Owner', web_url: `${gitlabUrl}/owner` });
     if (p === `/api/v4/projects/${PROJECT}`) return json({ id: PROJECT });
-    // Список веток: в фейке она одна.
+    // Branch list: the fake has just one.
     if (p === `${repo}/branches`) return json(head ? [{ name: 'main', commit: { id: head } }] : []);
     if (p === `${repo}/branches/main`) return head ? json({ commit: { id: head } }) : json({ message: '404 Branch Not Found' }, 404);
     if (p === `${repo}/tree`) {
@@ -147,14 +147,14 @@ describe('project sync', () => {
     expect(result.imported.sort()).toEqual(['pay/card.md', 'pay/index.md', 'pay/sbp/qr.md']);
     expect(result).toMatchObject({ commitSha: head, commitUrl: `${gitlabUrl}/commit/${head}`, conflicts: [], skipped: [] });
 
-    // Новые узлы называются по имени файла.
+    // New nodes are named after the file.
     const tree = byPath(await s.tree());
     expect(Object.keys(tree).sort()).toEqual(['local-notes', 'pay', 'pay/card', 'pay/sbp', 'pay/sbp/qr']);
     expect(tree.pay).toMatchObject({ kind: 'folder', slug: 'pay' });
     expect(tree['pay/card']!.slug).toBe('card');
     expect((await s.doc(tree['pay/sbp/qr']!.id)).body).toBe('Scan it.');
 
-    // В git ушли только файлы, которых там не было, — без front-matter; чужие файлы на месте.
+    // Only files missing from git were pushed, without front-matter; other files stay.
     expect(pushed).toHaveLength(1);
     expect(pushed[0]!.author_email).toBe('owner@example.com');
     expect(pushed[0]!.actions.map((a) => [a.action, a.file_path])).toEqual([
@@ -166,7 +166,7 @@ describe('project sync', () => {
     expect(files().get('README.md')).toBe('# Repo\n');
 
     expect(await s.status()).toMatchObject({ lastSyncedSha: head, pendingChanges: 0, incomingCommits: 0 });
-    // Повторная синхронизация без изменений ничего не коммитит.
+    // Re-syncing without changes commits nothing.
     expect((await s.sync()).pushed).toBe(0);
     expect(pushed).toHaveLength(1);
   });
@@ -176,7 +176,7 @@ describe('project sync', () => {
     const pay = (await s.ownerApi.post(`${s.base}/nodes`, { parentId: null, kind: 'folder', name: 'Pay' })).json() as DocDto;
     const card = (await s.ownerApi.post(`${s.base}/nodes`, { parentId: pay.id, kind: 'doc', name: 'Card', body: 'v1' })).json() as DocDto;
     const old = (await s.ownerApi.post(`${s.base}/nodes`, { parentId: null, kind: 'doc', name: 'Old', body: 'old' })).json() as DocDto;
-    // Пустой репозиторий: первый коммит создаёт ветку.
+    // Empty repo: the first commit creates the branch.
     expect((await s.sync()).pushed).toBe(3);
     expect([...files().keys()].sort()).toEqual(['old.md', 'pay/card.md', 'pay/index.md']);
 
@@ -194,7 +194,7 @@ describe('project sync', () => {
     expect(result.pushed).toBe(3);
     expect(files().get('payments/card.md')).toBe('v2\n');
 
-    // Сохранение без изменений не создаёт версии — и коммита нет.
+    // Saving without changes creates no version, and no commit.
     await s.ownerApi.patch(`${s.base}/nodes/${card.id}`, { baseVersionId: v2.versionId, body: 'v2' });
     const commits = pushed.length;
     expect((await s.sync()).pushed).toBe(0);
@@ -211,7 +211,7 @@ describe('project sync', () => {
     expect((await s.status()).incomingCommits).toBe(1);
     const result = await s.sync();
     expect(result).toMatchObject({ imported: ['pay/card.md', 'pay/new.md'], deleted: ['old.md'], conflicts: [] });
-    // Тот же узел по пути: текст из git.
+    // Same node by path: text comes from git.
     expect((await s.doc(card.id)).body).toBe('Updated in git.');
     expect(Object.keys(byPath(await s.tree())).sort()).toEqual(['pay', 'pay/card', 'pay/new']);
   });
@@ -231,7 +231,7 @@ describe('project sync', () => {
     expect(result).toMatchObject({ conflicts: ['card.md'], imported: ['sbp.md'], skipped: [] });
     expect((await s.doc(card.id)).body).toBe('local');
     expect(byPath(await s.tree()).sbp!.id).toBe(sbpId);
-    // Побеждает БД: её версия ушла в ветку.
+    // The DB wins: its version went to the branch.
     expect(files().get('card.md')).toBe('local\n');
     expect((await s.status()).pendingChanges).toBe(0);
   });
@@ -239,7 +239,7 @@ describe('project sync', () => {
   it('requires a GitLab project and a project token; any user syncs', async () => {
     const s = await setup();
     expect((await s.readerApi.get(`${s.base}/sync`)).json()).toMatchObject({ connected: true, incomingCommits: 0 });
-    // Ролей нет, а токен свой у проекта: синхронизирует любой пользователь, автор коммита — он.
+    // No roles, and the token is per project: any user syncs and is the commit author.
     await s.readerApi.post(`${s.base}/nodes`, { parentId: null, kind: 'doc', name: 'Note', body: 'by reader' });
     expect((await s.readerApi.post(`${s.base}/sync`)).statusCode).toBe(200);
     expect(pushed.at(-1)!.author_email).toBe('reader@example.com');

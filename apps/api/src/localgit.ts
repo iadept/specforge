@@ -5,13 +5,12 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 import { conflict, HttpError } from './errors.js';
 import type { CompareDiff, DocsRepo } from './sync/repo.js';
 
-// Git-репозиторий в папке на сервере (bare или обычный) через системный git CLI.
-// Коммит собирается plumbing-командами во временном индексе: рабочую копию он не трогает,
-// а ветка переводится update-ref с проверкой прежнего значения — как пуш без force.
+// Git repo in a folder on the server (bare or regular) via the system git CLI.
+// A commit is built with plumbing commands in a temporary index: it doesn't touch the working copy,
+// and the branch is moved by update-ref with a check of the old value, like a push without force.
 
 const ZERO = '0000000000000000000000000000000000000000';
 const MAX_BUFFER = 256 * 1024 * 1024;
-// Коммиттер — сама система, автор — нажавший кнопку (ARCHITECTURE.md, «Авторство»).
 const COMMITTER = { GIT_COMMITTER_NAME: 'Specforge', GIT_COMMITTER_EMAIL: 'specforge@localhost' };
 
 type Run = { stdout: string; code: number; stderr: string };
@@ -40,7 +39,7 @@ async function git(cwd: string, args: string[], opts?: { input?: string; env?: R
   return r.stdout;
 }
 
-// Путь проекта внутри GIT_LOCAL_ROOT; выйти за корень нельзя.
+// Project path inside GIT_LOCAL_ROOT; escaping the root isn't allowed.
 export function localRepoDir(root: string, repoPath: string) {
   const dir = resolve(root, repoPath);
   const rel = relative(root, dir);
@@ -50,7 +49,7 @@ export function localRepoDir(root: string, repoPath: string) {
 
 const zsplit = (out: string) => out.split('\0').filter(Boolean);
 
-// Рабочие копии, где ветка сейчас извлечена: их нужно подтянуть к новому коммиту.
+// Working copies where the branch is checked out: they must be brought up to the new commit.
 async function checkedOutIn(dir: string, branch: string) {
   const out = await git(dir, ['worktree', 'list', '--porcelain']);
   const trees: string[] = [];
@@ -67,7 +66,7 @@ export function localRepo(dir: string): DocsRepo {
   const notFound = () => new HttpError(404, 'local_repo_not_found', `No git repository at ${dir}`);
   const open = async () => {
     if (checked) return;
-    // Без папки execFile падает с тем же ENOENT, что и без git, поэтому папку проверяем отдельно.
+    // Without the folder execFile fails with the same ENOENT as without git, so the folder is checked separately.
     const found = await stat(dir).catch(() => null);
     if (!found?.isDirectory()) throw notFound();
     if ((await run(dir, ['rev-parse', '--git-dir'])).code !== 0) throw notFound();
@@ -101,7 +100,7 @@ export function localRepo(dir: string): DocsRepo {
     async compare(from, to) {
       await open();
       const count = Number((await git(dir, ['rev-list', '--count', `${from}..${to}`])).trim());
-      // -z --name-status: «статус\0путь\0» парами; переименования выключены — как у остальных хостингов.
+      // -z --name-status: "status\0path\0" pairs; renames are off, as with the other hostings.
       const parts = zsplit(await git(dir, ['diff-tree', '-r', '-z', '--no-renames', '--name-status', from, to]));
       const diffs: CompareDiff[] = [];
       for (let i = 0; i + 1 < parts.length; i += 2) {
@@ -118,7 +117,7 @@ export function localRepo(dir: string): DocsRepo {
       const tmp = await mkdtemp(join(tmpdir(), 'specforge-index-'));
       try {
         const env = { GIT_INDEX_FILE: join(tmp, 'index') };
-        // Новая ветка начинается с startFrom, а без него — с пустого дерева.
+        // A new branch starts at startFrom, or from an empty tree without it.
         const base = head ?? input.startFrom ?? null;
         await git(dir, base ? ['read-tree', base] : ['read-tree', '--empty'], { env });
         const lines: string[] = [];
@@ -145,10 +144,10 @@ export function localRepo(dir: string): DocsRepo {
           const moved = await run(dir, ['update-ref', `refs/heads/${input.branch}`, sha, head ?? ZERO]);
           if (moved.code !== 0) throw conflict('branch_moved', `Branch ${input.branch} changed during sync, try again`);
         } else {
-          // Ветка извлечена в рабочей копии: fast-forward двигает и ветку, и файлы, а незакоммиченные правки
-          // в других файлах сохраняет. Если ветка ушла вперёд или правки мешают — ничего не меняется.
+          // The branch is checked out in a working copy: fast-forward moves both the branch and the files, keeping uncommitted edits
+          // in other files. If the branch moved ahead or edits get in the way, nothing changes.
           for (const wt of worktrees) {
-            // Пустая ветка свежего `git init` ещё без коммита: rev-parse ничего не вернёт.
+            // Empty branch of a fresh `git init` with no commit yet: rev-parse returns nothing.
             const at = (await run(wt, ['rev-parse', '--verify', '--quiet', 'HEAD'])).stdout.trim();
             if (at !== (head ?? '')) throw conflict('branch_moved', `Branch ${input.branch} changed during sync, try again`);
             const ff = await run(wt, ['merge', '--ff-only', '--quiet', sha], { env: COMMITTER });
@@ -173,7 +172,7 @@ export function localRepo(dir: string): DocsRepo {
       if (!head) return;
       const worktrees = await checkedOutIn(dir, branch);
       if (worktrees.length) throw conflict('branch_checked_out', `Branch ${branch} is checked out at ${worktrees.join(', ')} and can't be deleted`);
-      // С проверкой прежнего значения: ветку, в которую успели закоммитить, не удаляем.
+      // With a check of the old value: don't delete a branch someone has already committed to.
       const removed = await run(dir, ['update-ref', '-d', `refs/heads/${branch}`, head]);
       if (removed.code !== 0) throw conflict('branch_moved', `Branch ${branch} changed while deleting it, try again`);
     },

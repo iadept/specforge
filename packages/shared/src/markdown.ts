@@ -1,9 +1,9 @@
 const BR_LINE = /^\s*<br\s*\/?\s*>\s*$/i;
 const FENCE = /^\s*(`{3,}|~{3,})/;
 
-// Визуальный редактор сохраняет пустой абзац строкой «<br />». В Markdown пустых абзацев нет,
-// а в просмотре и в git такая строка видна как текст, поэтому её убираем вместе с лишней пустой строкой.
-// Внутри блоков кода текст не трогаем.
+// The visual editor saves an empty paragraph as the line "<br />". Markdown has no empty paragraphs,
+// and in preview and git the line shows up as text, so we drop it along with the extra blank line.
+// Text inside code blocks is left untouched.
 export function dropEmptyLineBreaks(md: string): string {
   const out: string[] = [];
   let fence: string | null = null;

@@ -14,7 +14,7 @@ async function setup() {
   return { ann, bob, payments, billing };
 }
 
-// Ролей нет: шаблоны проекта видит и правит любой пользователь.
+// No roles: any user sees and edits project templates.
 describe('templates', () => {
   it('creates, lists, updates and deletes project templates', async () => {
     const s = await setup();
@@ -25,14 +25,14 @@ describe('templates', () => {
     expect(t).toMatchObject({ name: 'Use case', body: '## Actor\n\n## Steps\n' });
     await s.ann.post(base, { name: 'API method', body: '' });
 
-    // По имени; по slug проекта — то же самое.
+    // By name; by project slug, the same.
     expect(((await s.bob.get('/api/spaces/payments/templates')).json() as TemplateDto[]).map((x) => x.name)).toEqual(['API method', 'Use case']);
-    // Шаблоны привязаны к проекту.
+    // Templates are bound to the project.
     expect((await s.bob.get(`/api/spaces/${s.billing}/templates`)).json()).toEqual([]);
 
     const renamed = await s.bob.patch(`${base}/${t.id}`, { name: 'Scenario' });
     expect(renamed.json()).toMatchObject({ name: 'Scenario', body: t.body });
-    // Шаблон другого проекта по чужому адресу не меняется.
+    // Another project's template can't be changed via a foreign URL.
     expect((await s.bob.patch(`/api/spaces/${s.billing}/templates/${t.id}`, { name: 'X' })).statusCode).toBe(404);
     expect((await s.bob.post(base, { name: ' ', body: '' })).statusCode).toBe(400);
 

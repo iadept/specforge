@@ -9,9 +9,9 @@ import { Avatar, StatusPill } from './Badges';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-// Что сделано: «edited pay/card.md», «changed status Draft → In review».
+// What was done: "edited pay/card.md", "changed status Draft → In review".
 function describe(e: FeatureEventDto, docRef: DocRef): ReactNode {
-  // Документ — его путь; ведёт на свою версию в истории документа. Удалённый в фиче уже не открыть.
+  // A document is shown as its path and links to its version in the document history. One deleted in the feature can't be opened.
   const file = e.path ? <code>{e.path}.md</code> : 'a document';
   const doc =
     e.nodeId && e.kind !== 'doc_deleted' ? (
@@ -61,7 +61,7 @@ function describe(e: FeatureEventDto, docRef: DocRef): ReactNode {
   }
 }
 
-// Дата-разделитель: «Today», «Yesterday» или «Oct 21, 2026».
+// Date separator: "Today", "Yesterday" or "Oct 21, 2026".
 function dayLabel(iso: string) {
   const d = new Date(iso);
   const today = new Date();
@@ -72,7 +72,7 @@ function dayLabel(iso: string) {
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-// История фичи: кто и что делал, новые события сверху, по дням.
+// Feature history: who did what, newest events first, grouped by day.
 export function FeatureHistory({ docRef }: { docRef: DocRef }) {
   const history = useQuery({
     queryKey: [...featureKey(docRef.spaceId, docRef.featureId!), 'history'],

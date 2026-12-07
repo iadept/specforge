@@ -8,9 +8,9 @@ import { putBlob } from './common.js';
 import { featureState, loadChangeset, logEvent, snapshotMain, withPaths } from './feature.js';
 import { searchVector } from './main.js';
 
-// Слияние фичи в main и обновление фичи от main. Слияние: её правки применяются к рабочему состоянию main (node_current), в git они уйдут
-// обычной синхронизацией проекта. Если узел после старта фичи менялся и в main, поля и текст сливаются
-// трёхсторонне (база — версия на старте фичи); пересекающиеся правки — конфликт, и тогда не меняется ничего.
+// Merging a feature into main and updating a feature from main. Merge: its edits are applied to main's working state (node_current), they reach git
+// via the regular project sync. If a node also changed in main after the feature started, fields and text are merged
+// three-way (base is the version at feature start); overlapping edits are a conflict, and then nothing changes.
 
 type Values = { parentId: string | null; slug: string; sortKey: string; body: string; meta: Record<string, unknown> };
 
@@ -20,7 +20,7 @@ export class MergeConflicts extends Error {
   }
 }
 
-// Путь на время переноса узлов, чтобы не задеть уникальный индекс (space_id, path); «:» в slug не бывает.
+// Temporary path while moving nodes, to avoid hitting the unique index (space_id, path); slugs never contain ":".
 const tmpPath = (id: string) => `:merge/${id}`;
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
@@ -43,8 +43,8 @@ async function loadValues(tx: Tx, rows: TreeNodeDto[]) {
 const FIELDS = ['parentId', 'slug', 'sortKey', 'meta'] as const;
 const sameValues = (a: Values, b: Values) => a.body === b.body && FIELDS.every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]));
 
-// Узел изменён и в main, и в фиче относительно общей базы: каждое поле берётся у той стороны, что его меняла,
-// текст сливается построчно. Если обе стороны поменяли одно и то же по-разному — конфликт.
+// Node changed in both main and the feature relative to the common base: each field is taken from the side that changed it,
+// text is merged line by line. If both sides changed the same thing differently, it's a conflict.
 function mergeValues(vb: Values, vm: Values, vf: Values): { ok: true; values: Values } | { ok: false; reason: string } {
   const merged = { ...vm };
   const clashes: string[] = [];
@@ -60,7 +60,7 @@ function mergeValues(vb: Values, vm: Values, vf: Values): { ok: true; values: Va
   return { ok: true, values: { ...merged, body: body.ok ? body.text : vm.body } };
 }
 
-// Дерево должно остаться деревом: родитель — существующая папка, пути не повторяются.
+// The tree must stay a tree: parent is an existing folder, paths don't repeat.
 function treeConflicts(rows: Iterable<Omit<TreeNodeDto, 'path'>>, fileOf: (id: string) => string): MergeConflictDto[] {
   const byId = new Map([...rows].map((r) => [r.id, r]));
   const conflicts: MergeConflictDto[] = [];
@@ -79,7 +79,7 @@ function treeConflicts(rows: Iterable<Omit<TreeNodeDto, 'path'>>, fileOf: (id: s
 
 export async function mergeChangeset(db: Db, spaceId: string, changesetId: string, userId: string) {
   return db.transaction(async (tx) => {
-    // Слияния и синхронизации одного проекта идут по очереди, правки main в UI ждут.
+    // Merges and syncs of one project run one at a time; main edits in the UI wait.
     await tx.select({ id: space.id }).from(space).where(eq(space.id, spaceId)).for('update');
     await tx.select({ id: nodeCurrent.nodeId }).from(nodeCurrent).where(eq(nodeCurrent.spaceId, spaceId)).for('update');
     const cs = await loadChangeset(tx, spaceId, changesetId, true);
@@ -157,9 +157,9 @@ export async function mergeChangeset(db: Db, spaceId: string, changesetId: strin
   });
 }
 
-// Обновление фичи от main: база фичи становится текущим main, её правки переносятся поверх.
-// Если узел после старта фичи менялся и в main, правка сливается трёхсторонне; уже попавшая в main — исчезает.
-// При конфликте фича не меняется.
+// Updating a feature from main: the feature base becomes current main, its edits are carried over on top.
+// If a node also changed in main after the feature started, the edit is merged three-way; one already in main disappears.
+// On conflict the feature is unchanged.
 export async function rebaseChangeset(db: Db, spaceId: string, changesetId: string, userId: string) {
   return db.transaction(async (tx) => {
     await tx.select({ id: space.id }).from(space).where(eq(space.id, spaceId)).for('update');
@@ -179,7 +179,7 @@ export async function rebaseChangeset(db: Db, spaceId: string, changesetId: stri
       const r = inFeature.get(id) ?? inBase.get(id) ?? inMain.get(id);
       return r ? nodeFile(r) : id;
     };
-    // Будущее дерево фичи: текущий main и перенесённые правки.
+    // Future feature tree: current main plus the carried-over edits.
     const rows = new Map<string, Omit<TreeNodeDto, 'path'>>(current.map((r) => [r.id, r]));
     const next: (typeof changesetChange.$inferInsert)[] = [];
 
@@ -217,7 +217,7 @@ export async function rebaseChangeset(db: Db, spaceId: string, changesetId: stri
         conflicts.push({ file: fileOf(c.nodeId), reason: merged.reason });
         continue;
       }
-      // Правка фичи уже есть в main — переносить нечего.
+      // The feature edit is already in main: nothing to carry over.
       if (sameValues(merged.values, values(m))) continue;
       const v = merged.values;
       const [version] = await tx
@@ -235,12 +235,12 @@ export async function rebaseChangeset(db: Db, spaceId: string, changesetId: stri
     await tx.delete(changesetChange).where(eq(changesetChange.changesetId, cs.id));
     if (next.length) await tx.insert(changesetChange).values(next);
     await tx.update(changeset).set({ baseSnapshotId, updatedAt: new Date() }).where(eq(changeset.id, cs.id));
-    // count — сколько документов изменилось в main с прошлой базы фичи.
+    // count is how many documents changed in main since the feature's previous base.
     await logEvent(tx, { changesetId: cs.id, kind: 'rebased', actorId: userId, data: { count: mainChangesSince(base, current) } });
   });
 }
 
-// Сколько узлов main изменилось (создано, изменено, удалено) после старта фичи.
+// How many main nodes changed (created, modified, deleted) after the feature started.
 export function mainChangesSince(base: Omit<TreeNodeDto, 'path'>[], current: TreeNodeDto[]) {
   const before = new Map(base.map((r) => [r.id, r.versionId]));
   const now = new Map(current.map((r) => [r.id, r.versionId]));

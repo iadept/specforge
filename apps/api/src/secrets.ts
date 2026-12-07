@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 
-// Шифрование секретов в БД: AES-256-GCM, формат «v1:iv:tag:шифртекст» в base64.
+// Encryption of secrets in the DB: AES-256-GCM, format "v1:iv:tag:ciphertext" in base64.
 const VERSION = 'v1';
 
 export function encryptSecret(key: Buffer, plain: string): string {

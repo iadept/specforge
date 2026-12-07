@@ -11,8 +11,8 @@ import { type ChangesetRow, featureScope } from './feature.js';
 
 type Author = { id: string; name: string; email: string };
 
-// Выгрузка черновика в ветку <slug> (название фичи): один коммит с файлами, которые отличаются от ветки.
-// Новая ветка начинается от вершины ветки проекта по умолчанию. Обратно из ветки в черновик пока не забирается.
+// Push the draft to branch <slug> (feature name): one commit with files that differ from the branch.
+// A new branch starts from the tip of the project's default branch. Nothing is pulled back from the branch into the draft yet.
 export async function syncFeature(db: Db, cs: ChangesetRow, repo: DocsRepo, author: Author): Promise<FeatureSyncResultDto> {
   const [s] = await db.select({ defaultBranch: space.defaultBranch, commitMessage: space.featureCommitMessage }).from(space).where(eq(space.id, cs.spaceId));
   const branch = cs.gitBranch ?? featureBranchName(cs, s!.defaultBranch);
@@ -22,14 +22,14 @@ export async function syncFeature(db: Db, cs: ChangesetRow, repo: DocsRepo, auth
   const baseRef = head ?? startFrom;
   if (!baseRef) throw conflict('no_base_commit', `Branch ${s!.defaultBranch} has no commits yet: sync the project first`);
 
-  // Коммиты, добавленные в ветку мимо Specforge, сначала попадают в черновик. Если один документ изменён и там, и там,
-  // побеждает git; прежние версии документа остаются в его истории.
+  // Commits added to the branch bypassing Specforge go into the draft first. If a document changed on both sides,
+  // git wins; previous document versions remain in its history.
   let pulled = 0;
   if (head && cs.headGitSha && head !== cs.headGitSha) {
     try {
       pulled = await fillDraft(repo, featureScope(db, cs), cs.headGitSha, head, author.id);
     } catch (err) {
-      // Прежнего коммита уже нет в git (ветку переписали): сравнить не с чем, выгрузка идёт как раньше.
+      // The previous commit is gone from git (branch rewritten): nothing to compare with, push proceeds as before.
       if (!(err instanceof HttpError)) throw err;
     }
   }
@@ -62,18 +62,18 @@ export async function syncFeature(db: Db, cs: ChangesetRow, repo: DocsRepo, auth
   return { branch, pushed: actions.length, pulled, commitSha: commit.id, commitUrl: commit.url };
 }
 
-// Сообщение коммита из настроек проекта: $name — название фичи.
+// Commit message from project settings: $name is the feature name.
 export const commitMessage = (template: string, title: string) => template.replaceAll('$name', () => title);
 
-// Имя ветки — slug названия фичи. Ветку проекта по умолчанию фича занять не может: тогда к имени добавляется id.
+// Branch name is the slug of the feature name. A feature can't take the project's default branch: then the id is appended.
 export function featureBranchName(cs: Pick<ChangesetRow, 'id' | 'title'>, defaultBranch: string) {
   const slug = slugify(cs.title);
   if (!slug) return cs.id.slice(0, 8);
   return slug === defaultBranch ? `${slug}-${cs.id.slice(0, 8)}` : slug;
 }
 
-// Ветка новой фичи: от вершины ветки проекта по умолчанию, без коммитов. Нет коммитов в основной ветке — ветки нет,
-// её создаст первая выгрузка.
+// New feature branch: from the tip of the project's default branch, with no commits. No commits on the main branch means no branch,
+// the first push will create it.
 export async function createFeatureBranch(db: Db, cs: ChangesetRow, repo: DocsRepo) {
   const [s] = await db.select({ defaultBranch: space.defaultBranch }).from(space).where(eq(space.id, cs.spaceId));
   const from = await repo.branchHead(s!.defaultBranch);
@@ -84,17 +84,17 @@ export async function createFeatureBranch(db: Db, cs: ChangesetRow, repo: DocsRe
   return branch;
 }
 
-// Фича переименована: ветка получает имя по новому названию (новая ветка на том же коммите, старая удаляется).
-// Нет ветки, имя не изменилось или новое имя уже занято в git — ничего не делает. Возвращает новое имя ветки.
+// Feature renamed: the branch gets a name from the new title (new branch on the same commit, old one deleted).
+// No branch, name unchanged or new name already taken in git: does nothing. Returns the new branch name.
 export async function renameFeatureBranch(db: Db, cs: ChangesetRow, title: string, repo: DocsRepo) {
   if (!cs.gitBranch) return null;
   const [s] = await db.select({ defaultBranch: space.defaultBranch }).from(space).where(eq(space.id, cs.spaceId));
   const branch = featureBranchName({ id: cs.id, title }, s!.defaultBranch);
   if (branch === cs.gitBranch) return null;
   const head = await repo.branchHead(cs.gitBranch);
-  // Ветку удалили в git: следующая выгрузка создаст её под новым именем.
+  // Branch deleted in git: the next push will create it under the new name.
   if (head) {
-    // Имя занято другой веткой: фича остаётся на прежней.
+    // Name taken by another branch: the feature stays on the old one.
     if (await repo.branchHead(branch)) return null;
     await repo.createBranch(branch, head);
     await repo.deleteBranch(cs.gitBranch);
@@ -103,7 +103,7 @@ export async function renameFeatureBranch(db: Db, cs: ChangesetRow, title: strin
   return branch;
 }
 
-// Ветка фичи больше не нужна: удаляется в git и забывается фичей.
+// Feature branch no longer needed: deleted in git and forgotten by the feature.
 export async function deleteFeatureBranch(db: Db, cs: ChangesetRow, repo: DocsRepo) {
   if (!cs.gitBranch) return null;
   await repo.deleteBranch(cs.gitBranch);

@@ -4,7 +4,7 @@ import { type DocRef, useTree } from '../space';
 
 type Props = { docRef: DocRef; excludeId: string; onPick: (node: TreeNodeDto) => void; onClose: () => void };
 
-// Диалог выбора документа для ссылки: поиск по заголовку и пути, стрелки и Enter.
+// Dialog for picking a document to link: search by title and path, arrows and Enter.
 export function DocLinkPicker({ docRef, excludeId, onPick, onClose }: Props) {
   const tree = useTree(docRef);
   const [query, setQuery] = useState('');

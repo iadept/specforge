@@ -9,7 +9,7 @@ import '@fontsource-variable/jetbrains-mono';
 import './styles.css';
 import './theme';
 
-// Роутер с данными: он нужен, чтобы редактор мог остановить переход с несохранёнными правками.
+// Data router: needed so the editor can block navigation with unsaved changes.
 const router = createBrowserRouter([{ path: '*', element: <App /> }]);
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });

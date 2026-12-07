@@ -4,7 +4,7 @@ import { user } from '../db/schema.js';
 import { HttpError } from '../errors.js';
 import { verifyPassword } from './password.js';
 
-// Проверка пары email + пароль: общая для входа в UI и для MCP-сервера.
+// Checks an email + password pair: shared by UI login and the MCP server.
 export async function checkCredentials(db: Db, email: string, password: string) {
   const [found] = await db
     .select()

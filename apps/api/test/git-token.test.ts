@@ -6,7 +6,7 @@ import { spaceGitToken } from '../src/db/schema.js';
 import { decryptSecret } from '../src/secrets.js';
 import { client, createUser, login, setupApp, testConfig } from './helpers.js';
 
-// Поддельный GitLab: токен → аккаунт; сведения о самом токене есть только у token-pat.
+// Fake GitLab: token → account; only token-pat has info about the token itself.
 const ACCOUNTS: Record<string, { id: number; username: string }> = {
   'token-pat': { id: 101, username: 'docs-bot' },
   'token-oauth': { id: 102, username: 'ann' },
@@ -51,7 +51,7 @@ async function setup(app = ctx) {
 describe('project git token', () => {
   it('verifies the token on the project host, stores it encrypted and never returns it', async () => {
     const s = await setup();
-    // Адрес хостинга хранится без завершающего «/».
+    // The host URL is stored without a trailing "/".
     expect(s.created.gitHostUrl).toBe(gitlabUrl);
     expect((await s.ownerApi.get(s.url)).json()).toEqual({ provider: 'gitlab', hostUrl: gitlabUrl, available: true, connection: null });
     expect((await s.ownerApi.put(s.url, { token: 'wrong' })).json().error).toBe('invalid_token');
@@ -70,7 +70,7 @@ describe('project git token', () => {
     expect(row!.tokenEncrypted).not.toContain('token-pat');
     expect(decryptSecret(testConfig.secretsKey!, row!.tokenEncrypted)).toBe('token-pat');
 
-    // Ролей нет: видит и меняет токен любой пользователь. Токен без сведений о себе (OAuth) тоже принимается.
+    // No roles: any user sees and changes the token. A token without self-info (OAuth) is accepted too.
     expect((await s.editorApi.get(s.url)).json().connection.username).toBe('docs-bot');
     const replaced = (await s.editorApi.put(s.url, { token: 'token-oauth' })).json() as GitTokenStatusDto;
     expect(replaced.connection).toMatchObject({ username: 'ann', tokenName: null, scopes: null, addedBy: 'editor' });

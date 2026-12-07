@@ -29,7 +29,7 @@ export const tokenKind = pgEnum('token_kind', ['personal', 'agent']);
 export const reviewVerdict = pgEnum('review_verdict', ['approve', 'request_changes']);
 export const gitProvider = pgEnum('git_provider', GIT_PROVIDERS);
 
-// --- Пользователи и доступ ---
+// --- Users and access ---
 
 export const user = pgTable(
   'user',
@@ -50,23 +50,23 @@ export const user = pgTable(
 export const session = pgTable(
   'session',
   {
-    // sha256 токена из cookie; сам токен в БД не хранится.
+    // sha256 of the cookie token; the token itself isn't stored in the DB.
     id: text('id').primaryKey(),
     userId: uuid('user_id')
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
-    // Администратор, вошедший под этим пользователем («Log in as»); null — обычный вход.
+    // Admin logged in as this user ("Log in as"); null means a regular login.
     impersonatorId: uuid('impersonator_id').references((): AnyPgColumn => user.id, { onDelete: 'cascade' }),
     createdAt: createdAt(),
   },
   (t) => [index('session_user_idx').on(t.userId)],
 );
 
-// --- OAuth для MCP-клиентов: вход логином и паролем в браузере ---
+// --- OAuth for MCP clients: login and password in the browser ---
 
 export const oauthClient = pgTable('oauth_client', {
-  // Выдаётся при динамической регистрации клиента (RFC 7591).
+  // Issued on dynamic client registration (RFC 7591).
   id: text('id').primaryKey(),
   name: text('name').notNull(),
   redirectUris: text('redirect_uris').array().notNull(),
@@ -74,7 +74,7 @@ export const oauthClient = pgTable('oauth_client', {
 });
 
 export const oauthCode = pgTable('oauth_code', {
-  // sha256 кода; одноразовый, удаляется при обмене на токен.
+  // sha256 of the code; single-use, deleted when exchanged for a token.
   codeHash: text('code_hash').primaryKey(),
   clientId: text('client_id')
     .notNull()
@@ -90,7 +90,7 @@ export const oauthCode = pgTable('oauth_code', {
 export const oauthToken = pgTable(
   'oauth_token',
   {
-    // sha256 токена; сам токен в БД не хранится.
+    // sha256 of the token; the token itself isn't stored in the DB.
     tokenHash: text('token_hash').primaryKey(),
     kind: text('kind', { enum: ['access', 'refresh'] }).notNull(),
     clientId: text('client_id')
@@ -105,56 +105,56 @@ export const oauthToken = pgTable(
   (t) => [index('oauth_token_user_idx').on(t.userId)],
 );
 
-// --- Проекты и дерево ---
+// --- Projects and tree ---
 
 export const space = pgTable('space', {
   id: uuid('id').primaryKey().defaultRandom(),
   name: text('name').notNull(),
   slug: text('slug').notNull().unique(),
   gitProvider: gitProvider('git_provider').notNull().default('gitlab'),
-  // Адрес GitLab или GitHub (Enterprise); null — gitlab.com или github.com.
+  // GitLab or GitHub (Enterprise) URL; null means gitlab.com or github.com.
   gitHostUrl: text('git_host_url'),
   gitlabProjectId: integer('gitlab_project_id'),
-  // «owner/name» на GitHub.
+  // "owner/name" on GitHub.
   githubRepo: text('github_repo'),
-  // Путь к git-репозиторию относительно GIT_LOCAL_ROOT.
+  // Path to the git repository relative to GIT_LOCAL_ROOT.
   localRepoPath: text('local_repo_path'),
   gitUrl: text('git_url'),
   defaultBranch: text('default_branch').notNull().default('main'),
-  // Новая фича сразу получает ветку в git; иначе ветку создаст первая выгрузка.
+  // A new feature gets a git branch right away; otherwise the first push creates it.
   createBranchOnCreate: boolean('create_branch_on_create').notNull().default(true),
-  // Правка черновика фичи сразу выгружается в её ветку git.
+  // Feature draft edits are pushed to its git branch right away.
   autoSyncFeatures: boolean('auto_sync_features').notNull().default(true),
-  // Ветка фичи удаляется в git после Done и при удалении фичи.
+  // The feature branch is deleted in git after Done and when the feature is deleted.
   deleteBranchOnDone: boolean('delete_branch_on_done').notNull().default(true),
   deleteBranchOnDelete: boolean('delete_branch_on_delete').notNull().default(true),
-  // Сообщение коммитов фичи в её ветку; $name — название фичи.
+  // Commit message for feature commits to its branch; $name is the feature name.
   featureCommitMessage: text('feature_commit_message').notNull().default('Feature: $name'),
-  // Сообщение коммита main в ветку проекта по Done; $name — название фичи.
+  // Commit message for main to the project branch on Done; $name is the feature name.
   featureDoneCommitMessage: text('feature_done_commit_message').notNull().default('$name'),
   createdAt: createdAt(),
 });
 
-// Токен доступа проекта к GitLab или GitHub. Отдельно от space, чтобы секрет не читался вместе с проектом.
+// Project access token for GitLab or GitHub. Separate from space so the secret isn't read along with the project.
 export const spaceGitToken = pgTable('space_git_token', {
   spaceId: uuid('space_id')
     .primaryKey()
     .references(() => space.id, { onDelete: 'cascade' }),
-  // Зашифрован SECRETS_KEY, см. secrets.ts.
+  // Encrypted with SECRETS_KEY, see secrets.ts.
   tokenEncrypted: text('token_encrypted').notNull(),
-  // Аккаунт хостинга, которому принадлежит токен.
+  // Hosting account the token belongs to.
   username: text('username').notNull(),
   name: text('name').notNull(),
   webUrl: text('web_url').notNull(),
   tokenName: text('token_name'),
-  // null — хостинг не сообщил scopes.
+  // null means the host didn't report scopes.
   scopes: text('scopes').array(),
   expiresAt: text('expires_at'),
   addedBy: uuid('added_by').references(() => user.id, { onDelete: 'set null' }),
   createdAt: createdAt(),
 });
 
-// Шаблон проекта: готовый Markdown, который редактор вставляет в позицию курсора.
+// Project template: ready Markdown the editor inserts at the cursor position.
 export const template = pgTable(
   'template',
   {
@@ -209,14 +209,14 @@ export const nodeVersion = pgTable(
       .notNull()
       .references(() => node.id, { onDelete: 'cascade' }),
     parentId: uuid('parent_id').references(() => node.id),
-    // Имя файла без расширения — оно же имя узла; отдельного заголовка нет.
+    // File name without extension; also the node name. There is no separate title.
     slug: text('slug').notNull(),
     sortKey: text('sort_key').notNull(),
     blobSha: text('blob_sha').references(() => blob.sha256),
     meta: jsonb('meta').notNull().default({}),
-    // null — внешний автор из git, не сопоставленный с пользователем.
+    // null means an external git author not matched to a user.
     authorId: uuid('author_id').references(() => user.id),
-    // Черновик, в котором создана версия; null — правка main.
+    // Draft the version was created in; null means a main edit.
     changesetId: uuid('changeset_id').references((): AnyPgColumn => changeset.id),
     createdAt: createdAt(),
   },
@@ -254,8 +254,8 @@ export const snapshotEntry = pgTable(
   (t) => [primaryKey({ columns: [t.snapshotId, t.nodeId] })],
 );
 
-// Рабочее состояние main: последний снимок плюс сохранённые в UI, но ещё не выгруженные правки.
-// Удалённые узлы отсюда убираются; их история остаётся в node_version.
+// Working state of main: the last snapshot plus edits saved in the UI but not yet pushed.
+// Deleted nodes are removed from here; their history stays in node_version.
 export const nodeCurrent = pgTable(
   'node_current',
   {
@@ -268,7 +268,7 @@ export const nodeCurrent = pgTable(
     nodeVersionId: uuid('node_version_id')
       .notNull()
       .references(() => nodeVersion.id),
-    // Путь из slug предков без расширения: «payments/card».
+    // Path from ancestor slugs without extension: "payments/card".
     path: text('path').notNull(),
     search: tsvector('search'),
   },
@@ -278,7 +278,7 @@ export const nodeCurrent = pgTable(
   ],
 );
 
-// --- Черновики фич ---
+// --- Feature drafts ---
 
 export const changeset = pgTable(
   'changeset',
@@ -288,14 +288,14 @@ export const changeset = pgTable(
       .notNull()
       .references(() => space.id, { onDelete: 'cascade' }),
     title: text('title').notNull(),
-    // Описание фичи в Markdown: что и зачем меняется.
+    // Feature description in Markdown: what changes and why.
     description: text('description').notNull().default(''),
     status: changesetStatus('status').notNull().default('draft'),
     baseSnapshotId: uuid('base_snapshot_id').references(() => snapshot.id),
     codeRepoUrl: text('code_repo_url'),
     gitBranch: text('git_branch'),
     headGitSha: text('head_git_sha'),
-    // Когда черновик последний раз выгружали в ветку фичи; правка после этого момента — «есть изменения».
+    // When the draft was last pushed to the feature branch; an edit after that means "has changes".
     gitSyncedAt: timestamp('git_synced_at', { withTimezone: true }),
     ticketUrl: text('ticket_url'),
     authorId: uuid('author_id').references(() => user.id),
@@ -305,7 +305,7 @@ export const changeset = pgTable(
   (t) => [index('changeset_space_idx').on(t.spaceId, t.status)],
 );
 
-// История фичи: создание, правки документов, смена статуса и владельца, обновление от main, слияние.
+// Feature history: creation, document edits, status and owner changes, update from main, merge.
 export const changesetEvent = pgTable(
   'changeset_event',
   {
@@ -317,7 +317,7 @@ export const changesetEvent = pgTable(
     actorId: uuid('actor_id').references(() => user.id, { onDelete: 'set null' }),
     nodeId: uuid('node_id').references(() => node.id, { onDelete: 'set null' }),
     versionId: uuid('version_id').references(() => nodeVersion.id, { onDelete: 'set null' }),
-    // Заголовок и путь документа на момент события, было/стало, число затронутых документов.
+    // Document title and path as of the event, before/after, number of affected documents.
     data: jsonb('data').notNull().default({}),
     createdAt: createdAt(),
   },
@@ -387,7 +387,7 @@ export const comment = pgTable(
   (t) => [index('comment_changeset_idx').on(t.changesetId, t.nodeId)],
 );
 
-// --- Синхронизация ---
+// --- Sync ---
 
 export const syncState = pgTable(
   'sync_state',

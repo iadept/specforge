@@ -23,7 +23,7 @@ import { SpacesPage } from './pages/Spaces';
 import { TemplatesPage } from './pages/Templates';
 import { uiBase, useFeature, useSpace } from './space';
 
-// Страницы документа одинаковы в main и в черновике фичи.
+// Document pages are the same in main and in a feature draft.
 const docPages = (
   <>
     <Route path="docs/:nodeId" element={<DocViewPage />} />
@@ -40,7 +40,7 @@ export function App() {
         <Route path="/spaces/:id/features" element={<FeaturesPage />} />
         <Route path="/spaces/:id/edit" element={<ProjectEditPage />} />
         <Route path="/spaces/:id" element={<SpaceLayout />}>
-          {/* main без открытого документа: пустая рабочая область рядом с деревом. */}
+          {/* main with no open document: empty workspace next to the tree. */}
           <Route index element={null} />
           <Route path="settings" element={<Navigate to="../edit" relative="path" replace />} />
           {docPages}
@@ -85,18 +85,18 @@ function Layout() {
   const location = useLocation();
   const spaceId = useMatch('/spaces/:id/*')?.params.id;
   const featureId = useMatch('/spaces/:id/features/:featureId/*')?.params.featureId;
-  // Страницы самого проекта (список фич и настройки): в крошках только проект.
+  // The project's own pages (feature list and settings): only the project in the breadcrumbs.
   const onFeatures = Boolean(useMatch('/spaces/:id/features'));
   const onProjectEdit = Boolean(useMatch('/spaces/:id/edit'));
 
   if (me.isPending) return <p className="page">Loading…</p>;
   if (me.isError) return <p className="page error">{me.error.message}</p>;
   if (!me.data) return <Navigate to="/login" replace />;
-  // Администратор под пользователем его пароль не меняет.
+  // An admin logged in as a user doesn't change that user's password.
   if (me.data.user.mustChangePassword && !me.data.impersonator && location.pathname !== '/change-password') {
     return <Navigate to="/change-password" replace />;
   }
-  // Старые ссылки с id проекта ведут на тот же адрес со slug: кеш и ссылки работают только со slug.
+  // Old links with the project id lead to the same address with the slug: cache and links work only with the slug.
   if (spaceId && UUID.test(spaceId)) return <SlugRedirect spaceId={spaceId} />;
 
   return (
@@ -118,7 +118,7 @@ function Layout() {
   );
 }
 
-// Обычные страницы — колонка по центру; список проектов и рабочее место проекта задают свою раскладку.
+// Regular pages are a centered column; the project list and the project workspace set their own layout.
 function Page() {
   return (
     <main className="page">
@@ -127,7 +127,7 @@ function Page() {
   );
 }
 
-// Хлебные крошки в верхней панели: проект / фича (или ветка main). Без «Projects»: к списку проектов ведёт логотип.
+// Breadcrumbs in the top bar: project / feature (or the main branch). No "Projects": the logo leads to the project list.
 function Breadcrumbs({
   spaceId,
   featureId,
@@ -165,7 +165,7 @@ function Breadcrumbs({
   );
 }
 
-// Крошка проекта: на странице самого проекта — текущая страница, иначе ссылка на него.
+// Project crumb: on the project's own page it's the current page, otherwise a link to it.
 function ProjectCrumb({ spaceId, current }: { spaceId: string; current: boolean }) {
   const space = useSpace(spaceId);
   const name = space.data?.name ?? '…';
@@ -183,7 +183,7 @@ function ProjectCrumb({ spaceId, current }: { spaceId: string; current: boolean 
   );
 }
 
-// Третья крошка: название открытой фичи, а вне фичи — ветка main проекта. Без статуса и переключателей.
+// Third crumb: the open feature's name, or outside a feature, the project's main branch. No status or switchers.
 function FeatureCrumb({ spaceId, featureId }: { spaceId: string; featureId?: string }) {
   const space = useSpace(spaceId);
   const feature = useFeature(spaceId, featureId);
@@ -222,7 +222,7 @@ function UserMenu() {
   return (
     <div className="dropdown" ref={menu.root}>
       <button className="avatar-button" onClick={() => menu.setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={menu.open} aria-label="Account">
-        {/* Настройки — значок с первой буквой имени пользователя. */}
+        {/* Settings: an icon with the first letter of the user's name. */}
         <span className="avatar avatar-28" title={user.name}>
           {user.name.trim().charAt(0).toUpperCase()}
         </span>
@@ -252,7 +252,7 @@ function UserMenu() {
   );
 }
 
-// «Log in as»: администратор видит систему глазами пользователя; кнопка возвращает в свой аккаунт.
+// "Log in as": the admin sees the system as the user does; the button returns to their own account.
 function ImpersonationBanner() {
   const me = useMe().data!;
   const navigate = useNavigate();
@@ -261,7 +261,7 @@ function ImpersonationBanner() {
   const back = async () => {
     try {
       const admin = await api.post<MeDto>('/auth/stop-impersonating');
-      // Всё закешированное видел пользователь, не администратор.
+      // Everything cached was seen by the user, not the admin.
       queryClient.clear();
       queryClient.setQueryData(ME_KEY, admin);
       navigate('/admin/users');

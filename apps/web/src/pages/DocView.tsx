@@ -16,7 +16,7 @@ export function DocViewPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  // Переименование — это правка имени файла (slug): новая версия узла с тем же текстом.
+  // Renaming is a change to the file name (slug): a new node version with the same text.
   const rename = useMutation({
     mutationFn: (slug: string) => api.patch<DocDto>(`${apiBase(ref)}/nodes/${nodeId}`, { baseVersionId: doc.data!.versionId, slug }),
     onSuccess: (saved) => {

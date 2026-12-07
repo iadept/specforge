@@ -53,7 +53,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     return toMeDto(auth.user, auth.impersonator);
   });
 
-  // Конец «Log in as»: сессия под пользователем закрывается, администратор получает свою обычную сессию.
+  // End of "Log in as": the session as the user is closed, the admin gets their regular session.
   app.post('/auth/stop-impersonating', async (request, reply) => {
     const auth = requireUser(request);
     const admin = auth.impersonator;
