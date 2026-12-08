@@ -737,6 +737,17 @@ code {
 .tree-link.active {
   font-weight: 500;
 }
+/* Inline rename in the tree (double-click on a name) */
+.tree-rename {
+  flex: 1;
+  min-width: 0;
+  min-height: 22px;
+  padding: 0 var(--space-1);
+  font-size: 13px;
+}
+.tree-rename.invalid {
+  border-color: var(--removed);
+}
 /* "New document" and "new folder" buttons show on row hover and with the keyboard */
 .tree-actions {
   display: none;
@@ -887,7 +898,7 @@ button.draft-item.active {
   top: var(--topbar-height);
   z-index: 5;
   /* Same padding and rhythm as the feature page header (.panel-page / .panel-header) */
-  padding: var(--space-6) var(--space-12) 0;
+  padding: var(--space-6) var(--space-8) 0;
   background: var(--surface);
   border-bottom: 1px solid var(--line);
 }
@@ -976,7 +987,7 @@ button.nav-tab:hover:not(:disabled) {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  padding: var(--space-6) var(--space-12) var(--space-12);
+  padding: var(--space-6) var(--space-8) var(--space-8);
 }
 /* Left of the text the Crepe editor shows block buttons ("+" and drag, ~76px):
    when editing the field is wider so they don't overlap the document tree. */
@@ -1087,7 +1098,7 @@ button.nav-tab:hover:not(:disabled) {
 .panel-page {
   max-width: none;
   margin: 0;
-  padding: var(--space-6) var(--space-12) var(--space-12);
+  padding: var(--space-6) var(--space-8) var(--space-8);
 }
 .panel-header {
   display: flex;
@@ -1580,12 +1591,16 @@ input.mono {
   display: flex;
   flex-direction: column;
   gap: 20px;
+  /* Same padding as .doc and .panel-page: all of them render inside .work-area. */
   padding: var(--space-6) var(--space-8) var(--space-8);
 }
 .features-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--space-3);
+}
+.features-header input[type='search'] {
+  width: 280px;
 }
 .features-title {
   flex: 1;

@@ -35,6 +35,8 @@ export function setupApp(overrides: () => Partial<Config> = () => ({})) {
   });
 
   beforeEach(async () => {
+    // Auto sync of the previous test may still be writing: let it finish before the tables are cleared.
+    await allBackgroundSyncsDone();
     const rows = await ctx.db.execute<{ tablename: string }>(
       sql`SELECT tablename FROM pg_tables WHERE schemaname = 'public'`,
     );
@@ -43,6 +45,7 @@ export function setupApp(overrides: () => Partial<Config> = () => ({})) {
   });
 
   afterAll(async () => {
+    await allBackgroundSyncsDone();
     await ctx.app.close();
     await close();
   });

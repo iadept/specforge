@@ -162,10 +162,10 @@ export function FeaturePage() {
             {merge.isPending ? 'Merging…' : 'Done'}
           </button>
         )}
-        {canMerge && f.gitState !== 'synced' && (
-          <button className="secondary" onClick={confirmSync} disabled={sync.isPending}>
+        {canMerge && (f.gitState !== 'synced' || f.syncing) && (
+          <button className="secondary" onClick={confirmSync} disabled={sync.isPending || f.syncing}>
             <SyncIcon />
-            {sync.isPending ? 'Syncing…' : 'Sync'}
+            {sync.isPending || f.syncing ? 'Syncing…' : 'Sync'}
             <span className="muted">{f.gitState === 'changed' ? 'has changes' : 'not in git'}</span>
           </button>
         )}

@@ -110,3 +110,41 @@ export async function deleteFeatureBranch(db: Db, cs: ChangesetRow, repo: DocsRe
   await db.update(changeset).set({ gitBranch: null }).where(eq(changeset.id, cs.id));
   return cs.gitBranch;
 }
+
+// Auto sync runs in the background: the edit is answered right away and pushed to git afterwards.
+// One sync per feature at a time; edits made while it runs trigger one more run. Kept in memory of this API process.
+const background = new Map<string, { again: boolean; done: Promise<void> }>();
+
+export const isSyncing = (changesetId: string) => background.has(changesetId);
+
+export function syncInBackground(changesetId: string, run: () => Promise<void>, onError: (err: unknown) => void) {
+  const running = background.get(changesetId);
+  if (running) {
+    running.again = true;
+    return;
+  }
+  const state = { again: true, done: Promise.resolve() };
+  background.set(changesetId, state);
+  state.done = (async () => {
+    while (state.again) {
+      state.again = false;
+      try {
+        await run();
+      } catch (err) {
+        onError(err);
+      }
+    }
+    // Same tick as the last check of `again`: a new edit either got into the loop or starts a new run.
+    background.delete(changesetId);
+  })();
+}
+
+// Manual git steps of a feature (Sync, Done, rename, branch deletion) wait for its background sync,
+// so they don't race with its commit.
+export async function backgroundSyncDone(changesetId: string) {
+  await background.get(changesetId)?.done;
+}
+
+export async function allBackgroundSyncsDone() {
+  await Promise.all([...background.values()].map((s) => s.done));
+}

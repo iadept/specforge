@@ -1,3 +1,4 @@
+import slugifyText from '@sindresorhus/slugify';
 import { z } from 'zod';
 
 export const NODE_KINDS = ['folder', 'doc'] as const;
@@ -5,21 +6,9 @@ export type NodeKind = (typeof NODE_KINDS)[number];
 
 export const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-const TRANSLIT: Record<string, string> = {
-  а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l',
-  м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh',
-  щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya',
-};
-
-// Slug for a git path: Cyrillic is transliterated, everything else becomes hyphens.
+// Slug for a git path: letters of other alphabets are transliterated, everything else becomes hyphens.
 export function slugify(name: string): string {
-  const slug = [...name.toLowerCase()]
-    .map((ch) => TRANSLIT[ch] ?? ch)
-    .join('')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 80)
-    .replace(/-+$/, '');
+  const slug = slugifyText(name, { decamelize: false }).slice(0, 80).replace(/-+$/, '');
   return slug || 'doc';
 }
 

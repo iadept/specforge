@@ -6,7 +6,7 @@ import { requireSpace } from '../auth/guards.js';
 import { blob, nodeVersion, user } from '../db/schema.js';
 import { type DocScope, readDoc } from '../docs/common.js';
 import { assertOpen, featureScope, loadChangeset } from '../docs/feature.js';
-import { syncFeature } from '../docs/feature-sync.js';
+import { syncFeature, syncInBackground } from '../docs/feature-sync.js';
 import { mainScope } from '../docs/main.js';
 import { HttpError, notFound } from '../errors.js';
 import { projectRepo } from './sync.js';
@@ -108,22 +108,27 @@ export const docRoutes: FastifyPluginAsync = async (app) => {
     if (access === 'edit') assertOpen(cs);
     return featureScope(app.db, cs);
   }, async (request) => {
-    // "Auto sync feature after changes": the edit goes straight to the feature branch. A git failure doesn't undo the saved edit:
-    // the feature stays "has changes" and can be exported with the Sync button.
+    // "Auto sync with git feature on save changes": the edit goes to the feature branch in the background, the answer doesn't wait for git.
+    // A git failure doesn't undo the saved edit: the feature stays "has changes" and can be exported with the Sync button.
     const { id, changesetId } = featureParams.parse(request.params);
     const s = await requireSpace(request, id);
     if (!s.autoSyncFeatures) return;
-    try {
-      const repo = await projectRepo(app, s);
-      if (!repo) return;
-      const { id: authorId, name, email } = request.auth!.user;
-      const cs = await loadChangeset(app.db, id, changesetId);
-      // The branch has a commit made outside Specforge: auto-export would overwrite it, so the feature stays "has changes" until a manual Sync.
-      const head = cs.gitBranch && cs.headGitSha ? await repo.branchHead(cs.gitBranch) : null;
-      if (head && head !== cs.headGitSha) return;
-      await syncFeature(app.db, cs, repo, { id: authorId, name, email });
-    } catch (err) {
-      if (!(err instanceof HttpError)) request.log.warn({ err }, 'auto sync of the feature failed');
-    }
+    const { id: authorId, name, email } = request.auth!.user;
+    syncInBackground(
+      changesetId,
+      async () => {
+        const repo = await projectRepo(app, s);
+        if (!repo) return;
+        const cs = await loadChangeset(app.db, id, changesetId);
+        if (cs.status === 'done') return;
+        // The branch has a commit made outside Specforge: auto-export would overwrite it, so the feature stays "has changes" until a manual Sync.
+        const head = cs.gitBranch && cs.headGitSha ? await repo.branchHead(cs.gitBranch) : null;
+        if (head && head !== cs.headGitSha) return;
+        await syncFeature(app.db, cs, repo, { id: authorId, name, email });
+      },
+      (err) => {
+        if (!(err instanceof HttpError)) app.log.warn({ err }, 'auto sync of the feature failed');
+      },
+    );
   });
 };

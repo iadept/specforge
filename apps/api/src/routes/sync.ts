@@ -9,6 +9,7 @@ import { githubApiUrl, githubRepo } from '../github.js';
 import { gitlabRepo } from '../gitlab.js';
 import { localRepo, localRepoDir } from '../localgit.js';
 import { decryptSecret } from '../secrets.js';
+import { commitMessage } from '../docs/feature-sync.js';
 import { syncBranches } from '../sync/branches.js';
 import { repoConfigured, syncMain, syncStatus } from '../sync/main.js';
 import type { DocsRepo } from '../sync/repo.js';
@@ -56,7 +57,7 @@ export const syncRoutes: FastifyPluginAsync = async (app) => {
     const s = await requireSpace(request, id);
     const repo = (await projectRepo(app, s)) ?? cannotSync(s);
     const { id: userId, name, email } = request.auth!.user;
-    const result = await syncMain(app.db, id, repo, { id: userId, name, email });
+    const result = await syncMain(app.db, id, repo, { id: userId, name, email }, { message: commitMessage(s.featureCommitMessage, s.name) });
     const branches = await syncBranches(app.db, id, repo, { id: userId });
     return { ...result, newFeatures: branches.created, failedBranches: branches.failed };
   });

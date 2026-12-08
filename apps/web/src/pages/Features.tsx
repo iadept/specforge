@@ -42,19 +42,24 @@ export function FeaturesPage() {
   const shown = inTab(tab);
 
   return (
-    <main className="features">
+    <section className="features">
+      {/* No title here: the project name lives in the top bar breadcrumbs. */}
+      {/* No title bar: the project name lives in the top bar breadcrumbs. */}
       <header className="features-header">
         <div className="features-title">
-          <h1>{space.data?.name ?? '…'}</h1>
+          <h2>Features</h2>
         </div>
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search features…"
+          aria-label="Search features"
+        />
         <button onClick={() => setCreating(true)}>
           <PlusIcon />
           New feature
         </button>
-        <Link to={`/spaces/${spaceId}`} className="button secondary">
-          <BranchIcon />
-          Show {space.data?.defaultBranch ?? 'main'}
-        </Link>
         {gitState && (
           <button className="secondary" onClick={() => sync.mutate()} disabled={sync.isPending}>
             <SyncIcon />
@@ -70,19 +75,6 @@ export function FeaturesPage() {
       {sync.data && <SyncResult result={sync.data} />}
 
       <section className="project-features">
-      <header className="features-header">
-        <div className="features-title">
-          <h2>Features</h2>
-        </div>
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search features…"
-          aria-label="Search features"
-        />
-      </header>
-
       <nav className="nav-tabs" aria-label="Feature status">
         {TABS.map(({ tab: t, label }) => (
           <button key={t} className={`nav-tab ${tab === t ? 'active' : ''}`} aria-pressed={tab === t} onClick={() => setPicked(t)}>
@@ -119,7 +111,7 @@ export function FeaturesPage() {
       </section>
 
       {creating && <NewFeatureDialog spaceId={spaceId} onClose={() => setCreating(false)} />}
-    </main>
+    </section>
   );
 }
 

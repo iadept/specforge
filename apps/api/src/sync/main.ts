@@ -117,7 +117,7 @@ type Author = { id: string; name: string; email: string };
 
 // Step 1: new branch commits -> main. A node edited in main since the last sync is not overwritten
 // (DB wins). Step 2: everything main differs from the branch by goes as one commit to the branch, authored by the user who clicked.
-// message: commit title (for Done, the message from project settings); the file list goes below it.
+// message: commit title from project settings (sync or done message); the file list goes below it.
 export async function syncMain(db: Db, spaceId: string, repo: DocsRepo, author: Author, opts: { message?: string } = {}): Promise<SyncResultDto> {
   return db.transaction(async (tx) => {
     // One sync per project at a time; main edits in the UI wait until it finishes.

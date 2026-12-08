@@ -1,6 +1,6 @@
-import { type DocDto, type NodeKind, slugify, type TreeNodeDto } from '@specforge/shared';
+import { type DocDto, type NodeKind, SLUG_PATTERN, slugify, type TreeNodeDto } from '@specforge/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { type CSSProperties, type DragEvent, type FormEvent, useState } from 'react';
+import { type CSSProperties, type DragEvent, type FormEvent, useRef, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router';
 import { api } from '../api';
 import { apiBase, type DocRef, docKey, docUrl, invalidateTree, useFeature, useTree } from '../space';
@@ -25,6 +25,20 @@ function useMoveNode(docRef: DocRef, onMoved: (doc: DocDto) => void) {
       invalidateTree(queryClient, docRef);
       queryClient.setQueryData(docKey(docRef, doc.id), doc);
       onMoved(doc);
+    },
+  });
+}
+
+// Rename from the tree: a new node version with a new slug (same as the Rename button on a document page).
+function useRenameNode(docRef: DocRef, onRenamed: () => void) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ node, slug }: { node: TreeNodeDto; slug: string }) =>
+      api.patch<DocDto>(`${apiBase(docRef)}/nodes/${node.id}`, { baseVersionId: node.versionId, slug }),
+    onSuccess: (doc) => {
+      invalidateTree(queryClient, docRef);
+      queryClient.setQueryData(docKey(docRef, doc.id), doc);
+      onRenamed();
     },
   });
 }
@@ -73,6 +87,10 @@ export function DocTree({ docRef, canEdit }: { docRef: DocRef; canEdit: boolean 
     setDragged(undefined);
     setDropTarget(undefined);
   };
+
+  // Inline rename: the id of the node whose name is being edited; undefined means the form is closed.
+  const [renaming, setRenaming] = useState<string | undefined>(undefined);
+  const rename = useRenameNode(docRef, () => setRenaming(undefined));
 
   const dragProps = (n: TreeNodeDto) =>
     canEdit
@@ -140,10 +158,20 @@ export function DocTree({ docRef, canEdit }: { docRef: DocRef; canEdit: boolean 
             ) : (
               <span className="tree-toggle" />
             )}
-            <NavLink to={docUrl(docRef, n.id)} className="tree-link" end {...dragProps(n)}>
-              {n.kind === 'doc' ? <DocIcon /> : isOpen(n.id) ? <FolderOpenIcon /> : <FolderIcon />}
-              <span>{n.slug}</span>
-            </NavLink>
+            {renaming === n.id ? (
+              <RenameForm node={n} rename={rename} onDone={() => setRenaming(undefined)} />
+            ) : (
+              <NavLink
+                to={docUrl(docRef, n.id)}
+                className="tree-link"
+                end
+                {...dragProps(n)}
+                {...(canEdit && { onDoubleClick: () => setRenaming(n.id) })}
+              >
+                {n.kind === 'doc' ? <DocIcon /> : isOpen(n.id) ? <FolderOpenIcon /> : <FolderIcon />}
+                <span>{n.slug}</span>
+              </NavLink>
+            )}
             {changes.has(n.id) && <ChangeMark op={changes.get(n.id)!} />}
             {canEdit && n.kind === 'folder' && (
               <span className="tree-actions">
@@ -195,6 +223,7 @@ export function DocTree({ docRef, canEdit }: { docRef: DocRef; canEdit: boolean 
       {tree.isPending && <p className="muted">Loading…</p>}
       {tree.error && <p className="error">{tree.error.message}</p>}
       {drop.error && <p className="error">{drop.error.message}</p>}
+      {rename.error && <p className="error">{rename.error.message}</p>}
       {tree.data?.length === 0 && <p className="muted">No documents yet.</p>}
       {q && tree.data && !shown.size && <p className="muted">Nothing found.</p>}
       {renderLevel(null)}
@@ -212,6 +241,57 @@ function AddButtons({ onAdd }: { onAdd: (kind: NodeKind) => void }) {
         <FolderPlusIcon />
       </button>
     </>
+  );
+}
+
+// Double-click on a name renames in place: Enter or focus loss saves, Escape cancels.
+function RenameForm({
+  node,
+  rename,
+  onDone,
+}: {
+  node: TreeNodeDto;
+  rename: ReturnType<typeof useRenameNode>;
+  onDone: () => void;
+}) {
+  const [slug, setSlug] = useState(node.slug);
+  const [invalid, setInvalid] = useState(false);
+  // Escape closes without saving; the blur from unmounting must not save either.
+  const cancelled = useRef(false);
+  // The save is submitted once: the blur after unmounting comes here too.
+  const saved = useRef(false);
+
+  const submit = () => {
+    // After an error the form stays open and can be resubmitted.
+    if (cancelled.current || (saved.current && !rename.isError)) return;
+    const next = slug.trim();
+    if (!next || next === node.slug) return onDone();
+    if (!SLUG_PATTERN.test(next)) return setInvalid(true);
+    saved.current = true;
+    rename.mutate({ node, slug: next });
+  };
+
+  return (
+    <input
+      className={`tree-rename ${invalid ? 'invalid' : ''}`}
+      value={slug}
+      onChange={(e) => {
+        setSlug(e.target.value);
+        setInvalid(false);
+      }}
+      autoFocus
+      onFocus={(e) => e.currentTarget.select()}
+      title={invalid ? 'The file name may only contain a-z, 0-9 and hyphens.' : undefined}
+      aria-label="New file name"
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') submit();
+        else if (e.key === 'Escape') {
+          cancelled.current = true;
+          onDone();
+        }
+      }}
+      onBlur={submit}
+    />
   );
 }
 

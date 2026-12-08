@@ -37,11 +37,11 @@ export function App() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route element={<Layout />}>
-        <Route path="/spaces/:id/features" element={<FeaturesPage />} />
         <Route path="/spaces/:id/edit" element={<ProjectEditPage />} />
         <Route path="/spaces/:id" element={<SpaceLayout />}>
-          {/* main with no open document: empty workspace next to the tree. */}
-          <Route index element={null} />
+          {/* The project view is the feature list: the file tree block is part of its layout. */}
+          <Route index element={<Navigate to="features" replace />} />
+          <Route path="features" element={<FeaturesPage />} />
           <Route path="settings" element={<Navigate to="../edit" relative="path" replace />} />
           {docPages}
           <Route path="features/:featureId">

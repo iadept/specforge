@@ -128,10 +128,10 @@ export const space = pgTable('space', {
   // The feature branch is deleted in git after Done and when the feature is deleted.
   deleteBranchOnDone: boolean('delete_branch_on_done').notNull().default(true),
   deleteBranchOnDelete: boolean('delete_branch_on_delete').notNull().default(true),
-  // Commit message for feature commits to its branch; $name is the feature name.
-  featureCommitMessage: text('feature_commit_message').notNull().default('Feature: $name'),
+  // Sync commit message: a feature to its branch ($name is the feature name) and a project Sync of main ($name is the project name).
+  featureCommitMessage: text('feature_commit_message').notNull().default('Sync: $name'),
   // Commit message for main to the project branch on Done; $name is the feature name.
-  featureDoneCommitMessage: text('feature_done_commit_message').notNull().default('$name'),
+  featureDoneCommitMessage: text('feature_done_commit_message').notNull().default('Done: $name'),
   createdAt: createdAt(),
 });
 

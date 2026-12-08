@@ -43,6 +43,8 @@ export type ChangesetDto = {
   gitState: 'not_in_git' | 'changed' | 'synced';
   // Branch has a commit the draft lacks (added in git bypassing Specforge): Sync will overwrite it.
   branchAhead: boolean;
+  // Auto sync of the latest edits is pushing them to git in the background right now.
+  syncing: boolean;
   createdAt: string;
   updatedAt: string;
 };

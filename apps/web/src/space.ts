@@ -54,8 +54,15 @@ export function useDoc(ref: DocRef, nodeId: string) {
   return useQuery({ queryKey: docKey(ref, nodeId), queryFn: () => api.get<DocDto>(`${apiBase(ref)}/nodes/${nodeId}`) });
 }
 
+// While a feature's edits are pushed to git in the background, its state is polled until the push ends.
+const SYNC_POLL_MS = 1000;
+
 export function useFeatures(spaceId: string) {
-  return useQuery({ queryKey: featuresKey(spaceId), queryFn: () => api.get<ChangesetDto[]>(`/spaces/${spaceId}/changesets`) });
+  return useQuery({
+    queryKey: featuresKey(spaceId),
+    queryFn: () => api.get<ChangesetDto[]>(`/spaces/${spaceId}/changesets`),
+    refetchInterval: (query) => (query.state.data?.some((f) => f.syncing) ? SYNC_POLL_MS : false),
+  });
 }
 
 export function useFeature(spaceId: string, featureId: string | undefined) {
@@ -63,6 +70,7 @@ export function useFeature(spaceId: string, featureId: string | undefined) {
     queryKey: featureKey(spaceId, featureId ?? ''),
     queryFn: () => api.get<ChangesetDetailDto>(`/spaces/${spaceId}/changesets/${featureId}`),
     enabled: Boolean(featureId),
+    refetchInterval: (query) => (query.state.data?.syncing ? SYNC_POLL_MS : false),
   });
 }
 

@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@sindresorhus/slugify": "^4.0.1",
     "zod": "^3.25.0"
   },
   "devDependencies": {

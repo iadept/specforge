@@ -179,10 +179,11 @@ function FeatureGitSettings({ space }: { space: SpaceDto }) {
       {checkbox('deleteBranchOnDone', 'Delete branch on done feature')}
       {checkbox('deleteBranchOnDelete', 'Delete branch on delete feature')}
       <label>
-        Feature save commit message
+        Feature sync commit message
         <input value={form.featureCommitMessage} onChange={(e) => set('featureCommitMessage', e.target.value)} required />
         <span className="hint">
-          Commits of feature changes to its branch. <code>$name</code> is replaced with the feature name.
+          Commits of feature changes to its branch and of project Sync to <code>{space.defaultBranch}</code>. <code>$name</code> is
+          replaced with the feature name, or with the project name for project Sync.
         </span>
       </label>
       <label>
