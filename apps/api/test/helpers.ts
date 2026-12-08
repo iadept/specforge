@@ -1,3 +1,4 @@
+import type { ApiError, SyncStatusDto } from '@specforge/shared';
 import { sql } from 'drizzle-orm';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, beforeEach } from 'vitest';
@@ -7,6 +8,8 @@ import { SESSION_COOKIE } from '../src/auth/sessions.js';
 import { type Config, loadEnvFile } from '../src/config.js';
 import { createDb, type Db } from '../src/db/index.js';
 import { user } from '../src/db/schema.js';
+import { allBackgroundSyncsDone } from '../src/docs/feature-sync.js';
+import { allProjectSyncsDone } from '../src/sync/background.js';
 
 loadEnvFile();
 
@@ -37,6 +40,7 @@ export function setupApp(overrides: () => Partial<Config> = () => ({})) {
   beforeEach(async () => {
     // Auto sync of the previous test may still be writing: let it finish before the tables are cleared.
     await allBackgroundSyncsDone();
+    await allProjectSyncsDone();
     const rows = await ctx.db.execute<{ tablename: string }>(
       sql`SELECT tablename FROM pg_tables WHERE schemaname = 'public'`,
     );
@@ -46,6 +50,7 @@ export function setupApp(overrides: () => Partial<Config> = () => ({})) {
 
   afterAll(async () => {
     await allBackgroundSyncsDone();
+    await allProjectSyncsDone();
     await ctx.app.close();
     await close();
   });
@@ -93,4 +98,14 @@ export function client(app: FastifyInstance, token: string) {
     patch: (url: string, payload?: unknown) => request('PATCH', url, payload ?? {}),
     delete: (url: string) => request('DELETE', url),
   };
+}
+
+// Project Sync runs in the background: starts it, waits for it to end and returns its outcome from the status.
+// A refusal before the start (no repo or token) comes as the response itself.
+export async function syncProject(api: ReturnType<typeof client>, base: string) {
+  const res = await api.post(`${base}/sync`);
+  if (res.statusCode !== 200) return { statusCode: res.statusCode, ...(res.json() as ApiError) };
+  await allProjectSyncsDone();
+  const status = (await api.get(`${base}/sync`)).json() as SyncStatusDto;
+  return status.lastError ? { statusCode: 200, ...status.lastError } : { statusCode: 200, ...status.lastResult!, error: undefined };
 }

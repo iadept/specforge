@@ -30,6 +30,7 @@ import { cannotSync, projectRepo } from './sync.js';
 import { assertOpen, type ChangesetRow, deleteChangeset, featureState, loadChangeset, logEvent, snapshotMain, withPaths } from '../docs/feature.js';
 import { conflict, HttpError } from '../errors.js';
 import { MergeConflicts, mainChangesSince, mergeChangeset, rebaseChangeset } from '../docs/merge.js';
+import { projectSyncDone } from '../sync/background.js';
 import { currentRows, syncMain } from '../sync/main.js';
 
 const spaceParams = z.object({ id: z.string().uuid() });
@@ -108,6 +109,8 @@ export async function finishInGit(app: FastifyInstance, s: SpaceRow, merged: Cha
   const done: FeatureGitDoneDto = { sync: null, deletedBranch: null, error: null };
   // A background sync may have just created or moved the branch: take the feature as it is after it.
   await backgroundSyncDone(merged.id);
+  // A running project Sync pushes main too: let it end first, so both don't commit to the branch at once.
+  await projectSyncDone(s.id);
   const cs = await loadChangeset(app.db, s.id, merged.id);
   try {
     const repo = await projectRepo(app, s);

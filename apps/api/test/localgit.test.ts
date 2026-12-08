@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DocDto, SyncResultDto, SyncStatusDto, TreeNodeDto } from '@specforge/shared';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { client, createUser, login, setupApp } from './helpers.js';
+import { backgroundSyncDone } from '../src/docs/feature-sync.js';
+import { client, createUser, login, setupApp, syncProject } from './helpers.js';
 
 // Real git repos in a temp dir, which is also GIT_LOCAL_ROOT.
 const root = mkdtempSync(join(tmpdir(), 'specforge-git-'));
@@ -49,9 +50,9 @@ async function setup() {
     admin,
     ownerApi,
     sync: async () => {
-      const res = await ownerApi.post(`${base}/sync`);
-      expect(res.statusCode, res.body).toBe(200);
-      return res.json() as SyncResultDto;
+      const res = await syncProject(ownerApi, base);
+      expect(res.error, JSON.stringify(res)).toBeUndefined();
+      return res as SyncResultDto;
     },
     status: async () => (await ownerApi.get(`${base}/sync`)).json() as SyncStatusDto,
     tree: async () => (await ownerApi.get(`${base}/tree`)).json() as TreeNodeDto[],
@@ -141,7 +142,7 @@ describe('local git folder', () => {
     const first = await s.ownerApi.post(`${url}/sync`);
     expect(first.statusCode, first.body).toBe(200);
     expect(first.json()).toMatchObject({ branch: 'refunds-api', pushed: 2 });
-    expect(git(bare, 'log', '-1', '--format=%s', 'refunds-api')).toBe('Feature: Refunds API');
+    expect(git(bare, 'log', '-1', '--format=%s', 'refunds-api')).toBe('Sync: Refunds API');
     expect(git(bare, 'show', 'refunds-api:intro.md')).toBe('Hello, feature');
     expect(git(bare, 'show', 'refunds-api:refunds.md')).toBe('New doc');
     // The feature branch grew from main; main itself is untouched.
@@ -181,7 +182,7 @@ describe('local git folder', () => {
     expect(done.json()).toMatchObject({ status: 'done', gitBranch: null, git: { deletedBranch: 'refunds-api', error: null, sync: { pushed: 1 } } });
     expect(git(bare, 'show', 'main:intro.md')).toBe('Hello, feature');
     // The commit to main is named after the feature.
-    expect(git(bare, 'log', '-1', '--format=%s', 'main')).toBe('Refunds API');
+    expect(git(bare, 'log', '-1', '--format=%s', 'main')).toBe('Done: Refunds API');
     expect(git(bare, 'branch', '--list', 'refunds-api')).toBe('');
   });
 
@@ -195,7 +196,7 @@ describe('local git folder', () => {
       createBranchOnCreate: true,
       deleteBranchOnDone: true,
       deleteBranchOnDelete: true,
-      featureDoneCommitMessage: '$name',
+      featureDoneCommitMessage: 'Done: $name',
     });
 
     // Deleting a feature also deletes its branch.
@@ -213,6 +214,7 @@ describe('local git folder', () => {
     expect(git(bare, 'branch', '--list', 'kept')).toBe('');
     // The first push creates the branch (here, auto-sync of an edit).
     await s.ownerApi.post(`${s.base}/changesets/${kept.id}/nodes`, { parentId: null, kind: 'doc', name: 'Kept', body: 'k' });
+    await backgroundSyncDone(kept.id);
     expect(git(bare, 'show', 'kept:kept.md')).toBe('k');
     await s.ownerApi.delete(`${s.base}/changesets/${kept.id}`);
     expect(git(bare, 'branch', '--list', 'kept')).not.toBe('');
@@ -279,6 +281,7 @@ describe('local git folder', () => {
     // On by default.
     expect(((await s.ownerApi.get(s.base)).json() as { autoSyncFeatures: boolean }).autoSyncFeatures).toBe(true);
     await s.ownerApi.post(`${url}/nodes`, { parentId: null, kind: 'doc', name: 'Refunds', body: 'New doc' });
+    await backgroundSyncDone(created.id);
     expect(git(bare, 'show', 'refunds-api:refunds.md')).toBe('New doc');
     expect(((await s.ownerApi.get(url)).json() as { gitState: string }).gitState).toBe('synced');
 
@@ -299,6 +302,7 @@ describe('local git folder', () => {
     const url = `${s.base}/changesets/${created.id}`;
     const state = async () => (await s.ownerApi.get(url)).json() as { gitState: string; branchAhead: boolean };
     await s.ownerApi.post(`${url}/nodes`, { parentId: null, kind: 'doc', name: 'Refunds', body: 'New doc' });
+    await backgroundSyncDone(created.id);
     expect(await state()).toMatchObject({ gitState: 'synced', branchAhead: false });
 
     // A commit straight to the feature branch, bypassing Specforge: an edit to refunds.md and a new file.
@@ -317,6 +321,7 @@ describe('local git folder', () => {
 
     // Auto-push leaves a branch with a foreign commit alone; manual Sync first pulls it into the draft, then pushes the rest.
     await s.ownerApi.post(`${url}/nodes`, { parentId: null, kind: 'doc', name: 'More', body: 'm' });
+    await backgroundSyncDone(created.id);
     expect(git(bare, 'rev-parse', 'refunds-api')).toBe(next);
     const synced = await s.ownerApi.post(`${url}/sync`);
     expect(synced.statusCode, synced.body).toBe(200);
@@ -392,8 +397,7 @@ describe('local git folder', () => {
     const doc = (await s.ownerApi.get(`${s.base}/nodes/${notes.id}`)).json() as DocDto;
     await s.ownerApi.patch(`${s.base}/nodes/${notes.id}`, { baseVersionId: doc.versionId, body: 'v2' });
 
-    const res = await s.ownerApi.post(`${s.base}/sync`);
-    expect(res.json().error).toBe('worktree_dirty');
+    expect((await syncProject(s.ownerApi, s.base)).error).toBe('worktree_dirty');
     expect(readFileSync(join(dir, 'notes.md'), 'utf8')).toBe('uncommitted\n');
     expect(git(dir, 'log', '--format=%s')).toBe('dev change');
     expect((await s.status()).pendingChanges).toBe(1);
@@ -410,7 +414,7 @@ describe('local git folder', () => {
 
     expect((await s.admin.patch(s.base, { localRepoPath: 'missing' })).statusCode).toBe(200);
     expect((await s.status()).incomingError).toMatch(/No git repository/);
-    expect((await s.ownerApi.post(`${s.base}/sync`)).json().error).toBe('local_repo_not_found');
+    expect((await syncProject(s.ownerApi, s.base)).error).toBe('local_repo_not_found');
   });
 
   it('forgets the last sync point when the repository changes', async () => {

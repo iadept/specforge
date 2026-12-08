@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { DocDto, GitTokenStatusDto, SyncResultDto, SyncStatusDto, TreeNodeDto } from '@specforge/shared';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { client, createUser, login, setupApp } from './helpers.js';
+import { client, createUser, login, setupApp, syncProject } from './helpers.js';
 
 // Fake GitHub: repo acme/docs with a main branch. Commits and trees are file snapshots.
 const REPO = 'acme/docs';
@@ -140,9 +140,9 @@ async function setup() {
     admin,
     ownerApi,
     sync: async () => {
-      const res = await ownerApi.post(`${base}/sync`);
-      expect(res.statusCode, res.body).toBe(200);
-      return res.json() as SyncResultDto;
+      const res = await syncProject(ownerApi, base);
+      expect(res.error, JSON.stringify(res)).toBeUndefined();
+      return res as SyncResultDto;
     },
     status: async () => (await ownerApi.get(`${base}/sync`)).json() as SyncStatusDto,
     tree: async () => (await ownerApi.get(`${base}/tree`)).json() as TreeNodeDto[],
@@ -213,8 +213,7 @@ describe('github sync', () => {
     await s.sync();
     await s.ownerApi.post(`${s.base}/nodes`, { parentId: null, kind: 'doc', name: 'B', body: 'b' });
     forcedRace = true;
-    const res = await s.ownerApi.post(`${s.base}/sync`);
-    expect(res.json().error).toBe('branch_moved');
+    expect((await syncProject(s.ownerApi, s.base)).error).toBe('branch_moved');
     expect(files().has('race.md')).toBe(true);
     expect(files().has('b.md')).toBe(false);
     // The sync rolled back entirely: the edit is still waiting to be pushed.

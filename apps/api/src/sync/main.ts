@@ -5,6 +5,7 @@ import { blob, node, nodeCurrent, nodeVersion, snapshot, snapshotEntry, space, s
 import { childPath, parentPathOf, putBlob, sortKeyAfter, type Tx, versionColumns } from '../docs/common.js';
 import { snapshotRows, withPaths } from '../docs/feature.js';
 import { searchVector } from '../docs/main.js';
+import { isProjectSyncing, lastProjectSync } from './background.js';
 import { managedFile, parseFile, renderFile } from './files.js';
 import type { CommitAction, DocsRepo } from './repo.js';
 
@@ -100,6 +101,8 @@ export async function syncStatus(db: Db, s: SpaceRow, repo: DocsRepo | null): Pr
     pendingChanges: localChanges(current, withPaths(syncedRows)).size,
     incomingCommits: null,
     incomingError: null,
+    syncing: isProjectSyncing(s.id),
+    ...lastProjectSync(s.id),
   };
   if (repo) {
     try {

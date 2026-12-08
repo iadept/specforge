@@ -29,7 +29,7 @@ function useMoveNode(docRef: DocRef, onMoved: (doc: DocDto) => void) {
   });
 }
 
-// Rename from the tree: a new node version with a new slug (same as the Rename button on a document page).
+// Rename from the tree: a new node version with a new slug and the same text.
 function useRenameNode(docRef: DocRef, onRenamed: () => void) {
   const queryClient = useQueryClient();
   return useMutation({

@@ -54,8 +54,8 @@ export function useDoc(ref: DocRef, nodeId: string) {
   return useQuery({ queryKey: docKey(ref, nodeId), queryFn: () => api.get<DocDto>(`${apiBase(ref)}/nodes/${nodeId}`) });
 }
 
-// While a feature's edits are pushed to git in the background, its state is polled until the push ends.
-const SYNC_POLL_MS = 1000;
+// While a feature's edits (or the project) are pushed to git in the background, the state is polled until the push ends.
+export const SYNC_POLL_MS = 1000;
 
 export function useFeatures(spaceId: string) {
   return useQuery({

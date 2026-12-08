@@ -3,7 +3,8 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { DocDto, SyncResultDto, SyncStatusDto, TreeNodeDto } from '@specforge/shared';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { client, createUser, login, setupApp } from './helpers.js';
+import { allProjectSyncsDone } from '../src/sync/background.js';
+import { client, createUser, login, setupApp, syncProject } from './helpers.js';
 
 // Fake GitLab: one project 42 with a main branch and commit history (file snapshots).
 const PROJECT = 42;
@@ -115,9 +116,9 @@ async function setup() {
     ownerApi,
     readerApi: client(ctx.app, await login(ctx.app, 'reader@example.com')),
     sync: async () => {
-      const res = await ownerApi.post(`${base}/sync`);
-      expect(res.statusCode, res.body).toBe(200);
-      return res.json() as SyncResultDto;
+      const res = await syncProject(ownerApi, base);
+      expect(res.error, JSON.stringify(res)).toBeUndefined();
+      return res as SyncResultDto;
     },
     status: async () => (await ownerApi.get(`${base}/sync`)).json() as SyncStatusDto,
     tree: async () => (await ownerApi.get(`${base}/tree`)).json() as TreeNodeDto[],
@@ -236,12 +237,20 @@ describe('project sync', () => {
     expect((await s.status()).pendingChanges).toBe(0);
   });
 
+  it('runs in the background and reports the outcome in the status', async () => {
+    const s = await setup();
+    await s.ownerApi.post(`${s.base}/nodes`, { parentId: null, kind: 'doc', name: 'Note', body: 'n' });
+    expect((await s.ownerApi.post(`${s.base}/sync`)).json()).toMatchObject({ syncing: true, lastResult: null, lastError: null });
+    await allProjectSyncsDone();
+    expect(await s.status()).toMatchObject({ syncing: false, pendingChanges: 0, lastError: null, lastResult: { pushed: 1 } });
+  });
+
   it('requires a GitLab project and a project token; any user syncs', async () => {
     const s = await setup();
     expect((await s.readerApi.get(`${s.base}/sync`)).json()).toMatchObject({ connected: true, incomingCommits: 0 });
     // No roles, and the token is per project: any user syncs and is the commit author.
     await s.readerApi.post(`${s.base}/nodes`, { parentId: null, kind: 'doc', name: 'Note', body: 'by reader' });
-    expect((await s.readerApi.post(`${s.base}/sync`)).statusCode).toBe(200);
+    expect((await syncProject(s.readerApi, s.base)).error).toBeUndefined();
     expect(pushed.at(-1)!.author_email).toBe('reader@example.com');
 
     await s.ownerApi.delete(`${s.base}/git-token`);

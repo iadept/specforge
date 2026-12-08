@@ -209,6 +209,10 @@ export type SyncStatusDto = {
   // New commits in the branch; null means unknown (no token, project or previous sync).
   incomingCommits: number | null;
   incomingError: string | null;
+  // Sync runs in the background: whether one is running now, and the outcome of the last one (since the server started).
+  syncing: boolean;
+  lastResult: SyncResultDto | null;
+  lastError: ApiError | null;
 };
 
 // Push a feature draft to its git branch.

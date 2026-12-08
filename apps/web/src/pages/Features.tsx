@@ -29,7 +29,7 @@ export function FeaturesPage() {
   const space = useSpace(spaceId);
   const [picked, setPicked] = useState<Tab | null>(null);
   const [creating, setCreating] = useState(false);
-  const { sync, gitState } = useProjectSync(space.data?.slug);
+  const { sync, syncing, result, error, gitState } = useProjectSync(space.data?.slug);
 
   const [query, setQuery] = useState('');
 
@@ -60,19 +60,19 @@ export function FeaturesPage() {
           <PlusIcon />
           New feature
         </button>
-        {gitState && (
-          <button className="secondary" onClick={() => sync.mutate()} disabled={sync.isPending}>
+        {(gitState || syncing) && (
+          <button className="secondary" onClick={() => sync.mutate()} disabled={syncing}>
             <SyncIcon />
-            {sync.isPending ? 'Syncing…' : 'Sync'}
-            <span className="muted">{gitState}</span>
+            {syncing ? 'Syncing…' : 'Sync'}
+            {gitState && <span className="muted">{gitState}</span>}
           </button>
         )}
         <Link to={`/spaces/${spaceId}/edit`} className="button secondary">
           Edit project
         </Link>
       </header>
-      {sync.error && <p className="error">{sync.error.message}</p>}
-      {sync.data && <SyncResult result={sync.data} />}
+      {error && <p className="error">{error}</p>}
+      {result && <SyncResult result={result} />}
 
       <section className="project-features">
       <nav className="nav-tabs" aria-label="Feature status">

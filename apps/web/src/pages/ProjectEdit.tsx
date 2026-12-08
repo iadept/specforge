@@ -1,13 +1,13 @@
 import { DEFAULT_GIT_HOSTS, type SpaceDto, type SyncResultDto, type SyncStatusDto } from '@specforge/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { api } from '../api';
 import { useMe } from '../auth';
 import { GitIntegrationFields, integrationBody, integrationOf } from '../components/GitIntegrationFields';
 import { GitTokenField, gitTokenKey, useGitToken } from '../components/GitTokenCard';
 import { ProjectTemplates } from '../components/ProjectTemplates';
-import { featuresKey, useSpace } from '../space';
+import { featuresKey, SYNC_POLL_MS, useSpace } from '../space';
 
 const TABS = ['info', 'git', 'templates'] as const;
 const TAB_LABELS = { info: 'Info', git: 'Git settings', templates: 'Templates' } as const;
@@ -203,26 +203,42 @@ function FeatureGitSettings({ space }: { space: SpaceDto }) {
 }
 
 // Project sync: new commits on the default branch → main, then main changes → one commit to the branch.
+// It runs in the background on the server: the status is polled while it runs, and its outcome comes in the status.
 // slug undefined: the project is still loading.
 export function useProjectSync(slug: string | undefined) {
   const queryClient = useQueryClient();
   const key = ['space', slug, 'sync'];
-  const status = useQuery({ queryKey: key, queryFn: () => api.get<SyncStatusDto>(`/spaces/${slug}/sync`), enabled: Boolean(slug) });
+  const status = useQuery({
+    queryKey: key,
+    queryFn: () => api.get<SyncStatusDto>(`/spaces/${slug}/sync`),
+    enabled: Boolean(slug),
+    refetchInterval: (query) => (query.state.data?.syncing ? SYNC_POLL_MS : false),
+  });
   const sync = useMutation({
-    mutationFn: () => api.post<SyncResultDto>(`/spaces/${slug}/sync`),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: key });
-      // Import changes main's tree and documents, and branches without a feature become new features.
+    mutationFn: () => api.post<SyncStatusDto>(`/spaces/${slug}/sync`),
+    onSuccess: (started) => queryClient.setQueryData(key, started),
+  });
+  // Also a sync started by someone else or before a page reload.
+  const syncing = sync.isPending || Boolean(status.data?.syncing);
+  const wasSyncing = useRef(false);
+  useEffect(() => {
+    // Import changes main's tree and documents, and branches without a feature become new features.
+    if (wasSyncing.current && !syncing) {
       queryClient.invalidateQueries({ queryKey: ['space', slug, 'main'] });
       queryClient.invalidateQueries({ queryKey: featuresKey(slug!) });
-    },
-  });
+    }
+    wasSyncing.current = syncing;
+  }, [syncing, slug, queryClient]);
+  // The outcome is shown only for a sync started on this page.
+  const ended = sync.isSuccess && !syncing ? status.data : undefined;
+  const result = ended?.lastResult ?? null;
+  const error = sync.error?.message ?? ended?.lastError?.message ?? null;
   // The Sync button only makes sense when a repository is set and accessible.
   const canSync = Boolean(status.data?.configured && status.data.connected);
   // Never synced: "not in git"; main changes or new commits: "has changes"; otherwise no button is needed.
   const st = status.data;
   const gitState = !canSync || !st ? null : !st.lastSyncedSha ? 'not in git' : st.pendingChanges || st.incomingCommits ? 'has changes' : null;
-  return { status, sync, canSync, gitState };
+  return { status, sync, syncing, result, error, canSync, gitState };
 }
 
 export function SyncResult({ result }: { result: SyncResultDto }) {
