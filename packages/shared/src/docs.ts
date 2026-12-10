@@ -43,7 +43,6 @@ export type TreeNodeDto = {
   kind: NodeKind;
   // File name without extension; also the node name in the UI.
   slug: string;
-  sortKey: string;
   path: string;
   versionId: string;
 };

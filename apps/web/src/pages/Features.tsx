@@ -30,6 +30,8 @@ export function FeaturesPage() {
   const [picked, setPicked] = useState<Tab | null>(null);
   const [creating, setCreating] = useState(false);
   const { sync, syncing, result, error, gitState } = useProjectSync(space.data?.slug);
+  // A project without git integration has no git status column.
+  const noGit = space.data?.gitProvider === 'none';
 
   const [query, setQuery] = useState('');
 
@@ -95,14 +97,14 @@ export function FeaturesPage() {
               <tr>
                 <th className="col-feature">Name</th>
                 <th className="col-status">Status</th>
-                <th className="col-branch">Git status</th>
+                {!noGit && <th className="col-branch">Git status</th>}
                 <th className="col-author">Author</th>
                 <th className="col-updated">Updated</th>
               </tr>
             </thead>
             <tbody>
               {shown.map((f) => (
-                <FeatureRow key={f.id} spaceId={spaceId} feature={f} />
+                <FeatureRow key={f.id} spaceId={spaceId} feature={f} noGit={noGit} />
               ))}
             </tbody>
           </table>
@@ -116,7 +118,7 @@ export function FeaturesPage() {
 }
 
 // The whole row opens the feature. The name stays a link: for the keyboard and opening in a new tab.
-function FeatureRow({ spaceId, feature: f }: { spaceId: string; feature: ChangesetDto }) {
+function FeatureRow({ spaceId, feature: f, noGit }: { spaceId: string; feature: ChangesetDto; noGit: boolean }) {
   const navigate = useNavigate();
   const to = uiBase({ spaceId, featureId: f.id });
   const open = (e: MouseEvent<HTMLTableRowElement>) => {
@@ -135,16 +137,18 @@ function FeatureRow({ spaceId, feature: f }: { spaceId: string; feature: Changes
       <td>
         <StatusPill status={f.status} />
       </td>
-      <td>
-        {f.gitBranch ? (
-          <span className="cell-with-icon">
-            <BranchIcon />
-            <code>{f.gitBranch}</code>
-          </span>
-        ) : (
-          <span className="muted">Not pushed to git</span>
-        )}
-      </td>
+      {!noGit && (
+        <td>
+          {f.gitBranch ? (
+            <span className="cell-with-icon">
+              <BranchIcon />
+              <code>{f.gitBranch}</code>
+            </span>
+          ) : (
+            <span className="muted">Not pushed to git</span>
+          )}
+        </td>
+      )}
       <td>
         {f.authorName ? (
           <span className="cell-with-icon">

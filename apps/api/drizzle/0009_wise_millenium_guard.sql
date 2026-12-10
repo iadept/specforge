@@ -1,0 +1,1 @@
+ALTER TABLE "node_version" DROP COLUMN "sort_key";

@@ -1,4 +1,4 @@
-import { CLOSED_CHANGESET_STATUSES, type FeatureEventKind, type TreeNodeDto } from '@specforge/shared';
+import { CLOSED_CHANGESET_STATUSES, type FeatureEventKind, type TreeNodeDto, trimBody } from '@specforge/shared';
 import { and, desc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/index.js';
 import { changeset, changesetChange, changesetEvent, node, nodeCurrent, nodeVersion, snapshot, snapshotEntry } from '../db/schema.js';
@@ -10,7 +10,6 @@ import {
   pickSlug,
   putBlob,
   slugTakenError,
-  sortKeyAfter,
   type Tx,
   versionBody,
   versionColumns,
@@ -125,7 +124,8 @@ export function withPaths(rows: Iterable<NodeRow>): TreeNodeDto[] {
     const path = pathOf(n.id);
     if (path !== null) tree.push({ ...n, path });
   }
-  return tree.sort((a, b) => cmp(a.sortKey, b.sortKey) || cmp(a.slug, b.slug));
+  // Siblings by name only.
+  return tree.sort((a, b) => cmp(a.slug, b.slug));
 }
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -151,7 +151,6 @@ async function changeRows(db: Db | Tx, changesetId: string) {
       kind: node.kind,
       parentId: nodeVersion.parentId,
       slug: nodeVersion.slug,
-      sortKey: nodeVersion.sortKey,
     })
     .from(changesetChange)
     .innerJoin(node, eq(node.id, changesetChange.nodeId))
@@ -166,7 +165,7 @@ export async function featureState(db: Db | Tx, cs: ChangesetRow) {
   const rows = new Map(base.map((r) => [r.id, r]));
   for (const c of changes) {
     if (c.op === 'delete' || !c.newVersionId) rows.delete(c.nodeId);
-    else rows.set(c.nodeId, { id: c.nodeId, kind: c.kind, parentId: c.parentId, slug: c.slug!, sortKey: c.sortKey!, versionId: c.newVersionId });
+    else rows.set(c.nodeId, { id: c.nodeId, kind: c.kind, parentId: c.parentId, slug: c.slug!, versionId: c.newVersionId });
   }
   return { base, changes, tree: withPaths(rows.values()) };
 }
@@ -188,12 +187,6 @@ export function featureScope(db: Db, cs: ChangesetRow): DocScope {
   };
   const siblingSlugs = (tree: TreeNodeDto[], parentId: string | null, exceptId?: string) =>
     new Set(tree.filter((n) => n.parentId === parentId && n.id !== exceptId).map((n) => n.slug));
-  const nextSortKey = (tree: TreeNodeDto[], parentId: string | null) =>
-    sortKeyAfter(
-      tree
-        .filter((n) => n.parentId === parentId)
-        .reduce<string | null>((max, n) => (max && max > n.sortKey ? max : n.sortKey), null),
-    );
 
   return {
     tree: async () => (await featureState(db, cs)).tree,
@@ -216,8 +209,7 @@ export function featureScope(db: Db, cs: ChangesetRow): DocScope {
             nodeId: created!.id,
             parentId: input.parentId,
             slug,
-            sortKey: nextSortKey(tree, input.parentId),
-            blobSha: await putBlob(tx, input.body),
+            blobSha: await putBlob(tx, trimBody(input.body)),
             authorId,
             changesetId: cs.id,
           })
@@ -245,14 +237,13 @@ export function featureScope(db: Db, cs: ChangesetRow): DocScope {
         const previous = await versionBody(tx, current.versionId);
         const slug = input.slug ?? current.slug;
         const parentId = input.parentId === undefined ? current.parentId : input.parentId;
-        const text = input.body ?? previous.body;
+        const text = input.body === undefined ? previous.body : trimBody(input.body);
         const moved = parentId !== current.parentId;
         if (slug === current.slug && !moved && text === previous.body) return;
         const target = parentId ? find(tree, parentId) : null;
         if (moved) assertMoveTarget(current, target);
         if ((slug !== current.slug || moved) && siblingSlugs(tree, parentId, nodeId).has(slug)) throw slugTakenError();
-        // A moved node goes last in the new folder; descendant paths are derived from parents automatically.
-        const sortKey = moved ? nextSortKey(tree, parentId) : current.sortKey;
+        // Descendant paths are derived from parents automatically.
 
         const [version] = await tx
           .insert(nodeVersion)
@@ -260,7 +251,6 @@ export function featureScope(db: Db, cs: ChangesetRow): DocScope {
             nodeId,
             parentId,
             slug,
-            sortKey,
             blobSha: await putBlob(tx, text),
             meta: previous.meta,
             authorId,

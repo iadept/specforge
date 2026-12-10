@@ -26,6 +26,9 @@
   --on-removed: #ffffff;
   --link: var(--patina);
   --danger: var(--removed);
+  /* Text selection and caret in the editors: clearly visible against the page */
+  --selection: #9dc4c0;
+  --caret: var(--ink);
 
   --space-1: 4px;
   --space-2: 8px;
@@ -67,6 +70,7 @@
   --patina: #4dc7b6;
   --patina-soft: #113029;
   --on-patina: #06201c;
+  --selection: #2a5952;
   --brass: #e2b244;
   --brass-soft: #31260b;
   --iris: #97a3f7;
@@ -702,6 +706,7 @@ code {
 .tree-row:hover {
   background: var(--surface-hover);
 }
+/* The open node */
 .tree-row:has(.tree-link.active) {
   background: var(--patina-soft);
 }
@@ -761,7 +766,12 @@ code {
   text-decoration: none;
 }
 .tree-link.active {
-  font-weight: 500;
+  font-weight: 600;
+  color: var(--patina);
+}
+/* Folders on the way to the open document */
+.tree-link.on-path .icon {
+  color: var(--patina);
 }
 /* Inline rename in the tree (double-click on a name) */
 .tree-rename {
@@ -1109,6 +1119,27 @@ button.nav-tab:hover:not(:disabled) {
 .source-editor .cm-activeLine,
 .source-editor .cm-activeLineGutter {
   background: color-mix(in srgb, var(--surface-hover) 50%, transparent);
+}
+
+/* Selection and caret. The visual editor is ProseMirror; the source editor and code blocks
+   are CodeMirror, which draws its own layers. Its runtime theme has the same specificity
+   and is injected after this stylesheet, hence !important. */
+.visual-editor .milkdown .ProseMirror {
+  caret-color: var(--caret);
+}
+.visual-editor .milkdown .ProseMirror *::selection {
+  background: var(--selection);
+}
+.visual-editor .milkdown .ProseMirror *::-moz-selection {
+  background: var(--selection);
+}
+.source-editor .cm-editor .cm-selectionBackground,
+.visual-editor .cm-editor .cm-selectionBackground {
+  background: var(--selection) !important;
+}
+.source-editor .cm-editor .cm-cursor,
+.visual-editor .cm-editor .cm-cursor {
+  border-left: 2px solid var(--caret) !important;
 }
 
 /* Document padding: 48px on a wide screen, 24px on a narrow one */

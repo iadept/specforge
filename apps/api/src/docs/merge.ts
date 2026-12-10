@@ -12,7 +12,7 @@ import { searchVector } from './main.js';
 // via the regular project sync. If a node also changed in main after the feature started, fields and text are merged
 // three-way (base is the version at feature start); overlapping edits are a conflict, and then nothing changes.
 
-type Values = { parentId: string | null; slug: string; sortKey: string; body: string; meta: Record<string, unknown> };
+type Values = { parentId: string | null; slug: string; body: string; meta: Record<string, unknown> };
 
 export class MergeConflicts extends Error {
   constructor(readonly conflicts: MergeConflictDto[]) {
@@ -37,10 +37,10 @@ async function loadValues(tx: Tx, rows: TreeNodeDto[]) {
       bodies.set(r.id, { body: r.body ?? '', meta: (r.meta ?? {}) as Record<string, unknown> });
     }
   }
-  return (r: TreeNodeDto): Values => ({ parentId: r.parentId, slug: r.slug, sortKey: r.sortKey, ...bodies.get(r.versionId)! });
+  return (r: TreeNodeDto): Values => ({ parentId: r.parentId, slug: r.slug, ...bodies.get(r.versionId)! });
 }
 
-const FIELDS = ['parentId', 'slug', 'sortKey', 'meta'] as const;
+const FIELDS = ['parentId', 'slug', 'meta'] as const;
 const sameValues = (a: Values, b: Values) => a.body === b.body && FIELDS.every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]));
 
 // Node changed in both main and the feature relative to the common base: each field is taken from the side that changed it,
@@ -102,7 +102,7 @@ export async function mergeChangeset(db: Db, spaceId: string, changesetId: strin
     const apply = async (r: TreeNodeDto, v: Values) => {
       const [version] = await tx
         .insert(nodeVersion)
-        .values({ nodeId: r.id, parentId: v.parentId, slug: v.slug, sortKey: v.sortKey, blobSha: await putBlob(tx, v.body), meta: v.meta, authorId: userId })
+        .values({ nodeId: r.id, parentId: v.parentId, slug: v.slug, blobSha: await putBlob(tx, v.body), meta: v.meta, authorId: userId })
         .returning({ id: nodeVersion.id });
       const row = { nodeVersionId: version!.id, search: searchVector(v.slug, v.body), path: tmpPath(r.id) };
       if (work.has(r.id)) await tx.update(nodeCurrent).set(row).where(eq(nodeCurrent.nodeId, r.id));
@@ -222,7 +222,7 @@ export async function rebaseChangeset(db: Db, spaceId: string, changesetId: stri
       const v = merged.values;
       const [version] = await tx
         .insert(nodeVersion)
-        .values({ nodeId: c.nodeId, parentId: v.parentId, slug: v.slug, sortKey: v.sortKey, blobSha: await putBlob(tx, v.body), meta: v.meta, authorId: userId, changesetId: cs.id })
+        .values({ nodeId: c.nodeId, parentId: v.parentId, slug: v.slug, blobSha: await putBlob(tx, v.body), meta: v.meta, authorId: userId, changesetId: cs.id })
         .returning({ id: nodeVersion.id });
       next.push({ changesetId: cs.id, nodeId: c.nodeId, op: c.op, baseVersionId: m.versionId, newVersionId: version!.id });
       rows.set(c.nodeId, { ...f, ...v, versionId: version!.id });

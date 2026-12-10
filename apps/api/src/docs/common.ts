@@ -23,15 +23,12 @@ export interface DocScope {
   history: SQL | undefined;
 }
 
-const SORT_STEP = 10;
-const SORT_KEY_WIDTH = 10;
 
 export const versionColumns = {
   id: node.id,
   kind: node.kind,
   parentId: nodeVersion.parentId,
   slug: nodeVersion.slug,
-  sortKey: nodeVersion.sortKey,
   versionId: nodeVersion.id,
 };
 
@@ -45,9 +42,6 @@ export function assertMoveTarget(moved: TreeNodeDto, target: TreeNodeDto | null)
     throw new HttpError(400, 'move_into_self', 'A folder can\'t be moved into itself');
   }
 }
-
-export const sortKeyAfter = (max: string | null | undefined) =>
-  String((max ? Number.parseInt(max, 10) : 0) + SORT_STEP).padStart(SORT_KEY_WIDTH, '0');
 
 // An explicit slug must be free; one derived from the name gets a suffix on collision.
 export async function pickSlug(input: CreateNodeInput, taken: (slug: string) => Promise<boolean> | boolean) {

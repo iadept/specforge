@@ -1,7 +1,7 @@
 import { type DocDto, type NodeKind, SLUG_PATTERN, slugify, type TreeNodeDto } from '@specforge/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { type CSSProperties, type DragEvent, type FormEvent, useRef, useState } from 'react';
-import { NavLink, useNavigate } from 'react-router';
+import { type CSSProperties, type DragEvent, type FormEvent, useEffect, useRef, useState } from 'react';
+import { NavLink, useNavigate, useParams } from 'react-router';
 import { api } from '../api';
 import { apiBase, type DocRef, docKey, docUrl, invalidateTree, useFeature, useTree } from '../space';
 import { ChangeMark } from './Badges';
@@ -65,6 +65,19 @@ export function DocTree({ docRef, canEdit }: { docRef: DocRef; canEdit: boolean 
       return new Set(prev).add(id);
     });
 
+  // The open node (on its view, edit and history pages) and the folders on the way to it, which are always expanded.
+  // An open folder is expanded too.
+  const { nodeId } = useParams<{ nodeId?: string }>();
+  const openPath = new Set<string>();
+  for (let cur = nodeId && byId.has(nodeId) ? nodeId : undefined; cur; cur = byId.get(cur)?.parentId ?? undefined) openPath.add(cur);
+
+  // Scroll the open node into view when it opens or once the tree loads.
+  const sectionRef = useRef<HTMLElement>(null);
+  const loaded = !!tree.data;
+  useEffect(() => {
+    sectionRef.current?.querySelector('.tree-link.active')?.scrollIntoView({ block: 'nearest' });
+  }, [nodeId, loaded]);
+
   // Path search: keep matching nodes and the folders on the way to them, show matches expanded.
   const q = query.trim().toLowerCase();
   const shown = new Set<string>();
@@ -74,9 +87,9 @@ export function DocTree({ docRef, canEdit }: { docRef: DocRef; canEdit: boolean 
       for (let cur: TreeNodeDto | undefined = n; cur && !shown.has(cur.id); cur = cur.parentId ? byId.get(cur.parentId) : undefined) shown.add(cur.id);
     }
   }
-  const isOpen = (id: string) => (q ? true : expanded.has(id));
+  const isOpen = (id: string) => (q ? true : expanded.has(id) || openPath.has(id));
   const folders = (tree.data ?? []).filter((n) => n.kind === 'folder');
-  const allExpanded = folders.length > 0 && folders.every((f) => expanded.has(f.id));
+  const allExpanded = folders.length > 0 && folders.every((f) => expanded.has(f.id) || openPath.has(f.id));
 
   // Drag and drop: the node is kept in state, since Safari doesn't return dataTransfer.getData() in dragover.
   const [dragged, setDragged] = useState<TreeNodeDto | undefined>(undefined);
@@ -150,6 +163,7 @@ export function DocTree({ docRef, canEdit }: { docRef: DocRef; canEdit: boolean 
               <button
                 className={`tree-toggle ${isOpen(n.id) ? 'open' : ''}`}
                 onClick={() => toggle(n.id)}
+                disabled={!q && openPath.has(n.id)}
                 aria-label={isOpen(n.id) ? 'Collapse' : 'Expand'}
                 aria-expanded={isOpen(n.id)}
               >
@@ -163,8 +177,7 @@ export function DocTree({ docRef, canEdit }: { docRef: DocRef; canEdit: boolean 
             ) : (
               <NavLink
                 to={docUrl(docRef, n.id)}
-                className="tree-link"
-                end
+                className={`tree-link ${n.id === nodeId ? 'active' : ''} ${openPath.has(n.id) && n.id !== nodeId ? 'on-path' : ''}`}
                 {...dragProps(n)}
                 {...(canEdit && { onDoubleClick: () => setRenaming(n.id) })}
               >
@@ -193,6 +206,7 @@ export function DocTree({ docRef, canEdit }: { docRef: DocRef; canEdit: boolean 
 
   return (
     <section
+      ref={sectionRef}
       className={`sidebar-group ${dragged && dropTarget === null ? 'drop-root' : ''}`}
       {...(dragged && dropProps(null))}
       onDragLeave={(e) => {

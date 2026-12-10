@@ -27,3 +27,8 @@ export function dropEmptyLineBreaks(md: string): string {
   }
   return out.join('\n');
 }
+
+// Document text is stored without leading and trailing whitespace: blank lines, spaces and indentation.
+export function trimBody(md: string): string {
+  return md.trim();
+}

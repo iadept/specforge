@@ -2,7 +2,7 @@ import { nodeFile, type SyncResultDto, type SyncStatusDto, type TreeNodeDto } fr
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/index.js';
 import { blob, node, nodeCurrent, nodeVersion, snapshot, snapshotEntry, space, syncState } from '../db/schema.js';
-import { childPath, parentPathOf, putBlob, sortKeyAfter, type Tx, versionColumns } from '../docs/common.js';
+import { childPath, parentPathOf, putBlob, type Tx, versionColumns } from '../docs/common.js';
 import { snapshotRows, withPaths } from '../docs/feature.js';
 import { searchVector } from '../docs/main.js';
 import { isProjectSyncing, lastProjectSync } from './background.js';
@@ -83,9 +83,13 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
   return results;
 }
 
-// Whether the project settings specify a repo for the selected hosting.
+// Whether the project settings specify a repo for the selected hosting. Never for a project without git.
 export const repoConfigured = (s: SpaceRow) =>
-  s.gitProvider === 'gitlab' ? Boolean(s.gitlabProjectId) : s.gitProvider === 'github' ? Boolean(s.githubRepo) : Boolean(s.localRepoPath);
+  s.gitProvider === 'gitlab'
+    ? Boolean(s.gitlabProjectId)
+    : s.gitProvider === 'github'
+      ? Boolean(s.githubRepo)
+      : s.gitProvider === 'local' && Boolean(s.localRepoPath);
 
 export async function syncStatus(db: Db, s: SpaceRow, repo: DocsRepo | null): Promise<SyncStatusDto> {
   const synced = await syncedSnapshot(db, s.id, s.defaultBranch);
@@ -162,14 +166,11 @@ export async function syncMain(db: Db, spaceId: string, repo: DocsRepo, author: 
     // Node versions in git at head: contents of the new snapshot.
     const inGit = new Map(syncedTree.map((r) => [r.id, r.versionId]));
 
-    const nextSortKey = (parentId: string | null) =>
-      sortKeyAfter([...work.values()].filter((r) => r.parentId === parentId).reduce<string | null>((m, r) => (m && m > r.sortKey ? m : r.sortKey), null));
-
-    type Values = { parentId: string | null; slug: string; sortKey: string; body: string; meta: Record<string, unknown> };
+    type Values = { parentId: string | null; slug: string; body: string; meta: Record<string, unknown> };
     const insertVersion = async (id: string, v: Values) => {
       const [version] = await tx
         .insert(nodeVersion)
-        .values({ nodeId: id, parentId: v.parentId, slug: v.slug, sortKey: v.sortKey, blobSha: await putBlob(tx, v.body), meta: v.meta })
+        .values({ nodeId: id, parentId: v.parentId, slug: v.slug, blobSha: await putBlob(tx, v.body), meta: v.meta })
         .returning({ id: nodeVersion.id });
       inGit.set(id, version!.id);
       return version!;
@@ -182,7 +183,7 @@ export async function syncMain(db: Db, spaceId: string, repo: DocsRepo, author: 
       const old = work.get(id);
       if (old && byPath.get(old.path) === id) byPath.delete(old.path);
       const path = childPath(v.parentId ? work.get(v.parentId)!.path : null, v.slug);
-      work.set(id, { id, kind, parentId: v.parentId, slug: v.slug, sortKey: v.sortKey, versionId: version!.id, path });
+      work.set(id, { id, kind, parentId: v.parentId, slug: v.slug, versionId: version!.id, path });
       dbPath.set(id, tmpPath(id));
       byPath.set(path, id);
       versions.set(version!.id, { body: v.body, meta: v.meta });
@@ -198,7 +199,7 @@ export async function syncMain(db: Db, spaceId: string, repo: DocsRepo, author: 
       if (parentPath && !parentId) return null;
       const slug = path.slice(path.lastIndexOf('/') + 1);
       const [created] = await tx.insert(node).values({ spaceId, kind: 'folder' }).returning({ id: node.id });
-      await writeVersion(created!.id, 'folder', { parentId, slug, sortKey: nextSortKey(parentId), body: '', meta: {} });
+      await writeVersion(created!.id, 'folder', { parentId, slug, body: '', meta: {} });
       return created!.id;
     };
 
@@ -228,11 +229,9 @@ export async function syncMain(db: Db, spaceId: string, repo: DocsRepo, author: 
       const existing = work.get(id);
       const conflict = changedLocally.has(id);
       const slug = target.path.slice(target.path.lastIndexOf('/') + 1);
-      // Order isn't stored in git: a known node keeps its order, a new one goes to the end.
       const next = {
         parentId,
         slug,
-        sortKey: existing?.sortKey ?? nextSortKey(parentId),
         body,
         meta: existing ? versions.get(existing.versionId)!.meta : {},
       };

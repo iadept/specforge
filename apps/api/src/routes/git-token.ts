@@ -65,6 +65,7 @@ export const gitTokenRoutes: FastifyPluginAsync = async (app) => {
     const { id } = spaceParams.parse(request.params);
     const s = await requireSpace(request, id);
     if (s.gitProvider === 'local') throw new HttpError(400, 'token_not_needed', 'A local git folder needs no access token');
+    if (s.gitProvider === 'none') throw new HttpError(400, 'token_not_needed', 'A project without git integration needs no access token');
     const key = app.config.secretsKey;
     if (!key) throw new HttpError(503, 'secrets_unavailable', 'Access tokens need SECRETS_KEY to be set on the server');
     const { token } = connectGitTokenBody.parse(request.body);

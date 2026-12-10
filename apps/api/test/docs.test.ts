@@ -39,10 +39,18 @@ describe('document tree', () => {
     const sbp = await s.create({ parentId: folder.id, kind: 'doc', name: 'СБП' });
     expect(card.path).toBe('oplata/oplata-kartoy');
     expect(card.body).toBe('# Картой');
-    expect(sbp.sortKey > card.sortKey).toBe(true);
 
     const tree = (await s.ownerApi.get(`${s.base}/tree`)).json() as TreeNodeDto[];
     expect(tree.map((n) => n.path)).toEqual(['oplata', 'oplata/oplata-kartoy', 'oplata/sbp']);
+  });
+
+  it('orders the tree by name, not by creation time', async () => {
+    const s = await setup();
+    await s.create({ parentId: null, kind: 'doc', name: 'Zeta' });
+    await s.create({ parentId: null, kind: 'folder', name: 'Beta' });
+    await s.create({ parentId: null, kind: 'doc', name: 'Alpha' });
+    const tree = (await s.ownerApi.get(`${s.base}/tree`)).json() as TreeNodeDto[];
+    expect(tree.map((n) => n.slug)).toEqual(['alpha', 'beta', 'zeta']);
   });
 
   it('keeps sibling slugs unique', async () => {
@@ -82,6 +90,15 @@ describe('editing', () => {
     const s = await setup();
     const doc = await s.create({ parentId: null, kind: 'doc', name: 'Guide', body: 'v1' });
     const saved = (await s.ownerApi.patch(`${s.base}/nodes/${doc.id}`, { baseVersionId: doc.versionId, body: 'v1' })).json();
+    expect(saved.versionId).toBe(doc.versionId);
+  });
+
+  it('trims whitespace at the start and end of the text', async () => {
+    const s = await setup();
+    const doc = await s.create({ parentId: null, kind: 'doc', name: 'Guide', body: '\n\n  # Guide\n\ntext \n\n' });
+    expect(doc.body).toBe('# Guide\n\ntext');
+    const saved = (await s.ownerApi.patch(`${s.base}/nodes/${doc.id}`, { baseVersionId: doc.versionId, body: '\n# Guide\n\ntext\n' })).json();
+    // Only surrounding whitespace differs: no new version.
     expect(saved.versionId).toBe(doc.versionId);
   });
 

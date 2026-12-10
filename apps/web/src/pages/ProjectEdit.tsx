@@ -1,4 +1,4 @@
-import { DEFAULT_GIT_HOSTS, type SpaceDto, type SyncResultDto, type SyncStatusDto } from '@specforge/shared';
+import { DEFAULT_GIT_HOSTS, isHostedProvider, type SpaceDto, type SyncResultDto, type SyncStatusDto } from '@specforge/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
@@ -67,9 +67,9 @@ function ProjectForm({ space, onDone }: { space: SpaceDto; onDone: () => void })
   const [token, setToken] = useState('');
   const [removeToken, setRemoveToken] = useState(false);
   const provider = integration.gitProvider;
-  const hostUrl = provider === 'local' ? '' : integration.gitHostUrl.trim().replace(/\/+$/, '') || DEFAULT_GIT_HOSTS[provider];
+  const hostUrl = isHostedProvider(provider) ? integration.gitHostUrl.trim().replace(/\/+$/, '') || DEFAULT_GIT_HOSTS[provider] : '';
   // Same host and address: the current token stays.
-  const hostChanged = provider !== space.gitProvider || (provider !== 'local' && hostUrl !== space.gitHostUrl);
+  const hostChanged = provider !== space.gitProvider || (isHostedProvider(provider) && hostUrl !== space.gitHostUrl);
   const [defaultBranch, setDefaultBranch] = useState(space.defaultBranch);
 
   const save = useMutation({
@@ -82,7 +82,7 @@ function ProjectForm({ space, onDone }: { space: SpaceDto; onDone: () => void })
         defaultBranch,
       });
       queryClient.setQueryData(['space', space.slug], updated);
-      if (provider !== 'local' && token.trim()) await api.put(`/spaces/${space.slug}/git-token`, { token });
+      if (isHostedProvider(provider) && token.trim()) await api.put(`/spaces/${space.slug}/git-token`, { token });
       else if (removeToken && !hostChanged) await api.delete(`/spaces/${space.slug}/git-token`);
       return updated;
     },
@@ -114,7 +114,7 @@ function ProjectForm({ space, onDone }: { space: SpaceDto; onDone: () => void })
           <input value={gitUrl} onChange={(e) => setGitUrl(e.target.value)} />
         </label>
         <GitIntegrationFields value={integration} onChange={setIntegration} isAdmin={isAdmin} editing />
-        {provider !== 'local' && tokenStatus?.available && (
+        {isHostedProvider(provider) && tokenStatus?.available && (
           <GitTokenField
             provider={provider}
             hostUrl={hostUrl}
@@ -144,6 +144,11 @@ function ProjectForm({ space, onDone }: { space: SpaceDto; onDone: () => void })
 
 // How features go to git: branches, commit messages and pushing right after a change. Saved separately from the project form.
 function FeatureGitSettings({ space }: { space: SpaceDto }) {
+  if (space.gitProvider === 'none') return <p className="muted">This project has no git integration: its docs live only in Specforge.</p>;
+  return <FeatureGitForm space={space} />;
+}
+
+function FeatureGitForm({ space }: { space: SpaceDto }) {
   const queryClient = useQueryClient();
   const saved = {
     createBranchOnCreate: space.createBranchOnCreate,

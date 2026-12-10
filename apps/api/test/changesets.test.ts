@@ -139,6 +139,15 @@ describe('features', () => {
     expect((await s.editorApi.patch(`${url}/nodes/${from.id}`, { baseVersionId: from.versionId, parentId: from.id })).statusCode).toBe(400);
   });
 
+  it('orders the feature tree by name, not by creation time', async () => {
+    const s = await setup();
+    await s.createMain({ parentId: null, kind: 'doc', name: 'Zeta' });
+    const { url } = await s.newFeature();
+    await s.editorApi.post(`${url}/nodes`, { parentId: null, kind: 'folder', name: 'Beta' });
+    await s.editorApi.post(`${url}/nodes`, { parentId: null, kind: 'doc', name: 'Alpha' });
+    expect(paths((await s.editorApi.get(`${url}/tree`)).json())).toEqual(['alpha', 'beta', 'zeta']);
+  });
+
   it('keeps sibling slugs unique within the feature', async () => {
     const s = await setup();
     await s.createMain({ parentId: null, kind: 'doc', name: 'Guide' });

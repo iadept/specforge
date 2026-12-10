@@ -1,4 +1,4 @@
-import { DEFAULT_GIT_HOSTS, GIT_PROVIDER_LABELS, GIT_PROVIDERS, type GitProvider, type ServerInfoDto, type SpaceDto } from '@specforge/shared';
+import { DEFAULT_GIT_HOSTS, GIT_PROVIDER_LABELS, GIT_PROVIDERS, type GitProvider, isHostedProvider, type ServerInfoDto, type SpaceDto } from '@specforge/shared';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api';
 
@@ -15,7 +15,7 @@ export type GitIntegration = {
 export const EMPTY_INTEGRATION: GitIntegration = { gitProvider: 'gitlab', gitHostUrl: '', gitlabProjectId: '', githubRepo: '', localRepoPath: '' };
 
 export function integrationOf(s: SpaceDto): GitIntegration {
-  const customHost = s.gitProvider !== 'local' && s.gitHostUrl !== DEFAULT_GIT_HOSTS[s.gitProvider];
+  const customHost = isHostedProvider(s.gitProvider) && s.gitHostUrl !== DEFAULT_GIT_HOSTS[s.gitProvider];
   return {
     gitProvider: s.gitProvider,
     gitHostUrl: customHost ? (s.gitHostUrl ?? '') : '',
@@ -29,7 +29,7 @@ export function integrationOf(s: SpaceDto): GitIntegration {
 export function integrationBody(v: GitIntegration, canSetLocalPath: boolean) {
   return {
     gitProvider: v.gitProvider,
-    gitHostUrl: v.gitProvider === 'local' ? null : v.gitHostUrl.trim() || null,
+    gitHostUrl: isHostedProvider(v.gitProvider) ? v.gitHostUrl.trim() || null : null,
     gitlabProjectId: v.gitlabProjectId ? Number(v.gitlabProjectId) : null,
     githubRepo: v.githubRepo.trim() || null,
     ...(canSetLocalPath ? { localRepoPath: v.localRepoPath.trim() || null } : {}),
@@ -40,6 +40,7 @@ const PROVIDER_HINTS: Record<GitProvider, string> = {
   gitlab: 'gitlab.com or a self-hosted GitLab, synced with a project access token.',
   github: 'github.com or GitHub Enterprise, synced with a project access token.',
   local: 'A git repository in a folder on this server. No token needed.',
+  none: 'Docs live only in Specforge: nothing is synced with git.',
 };
 
 export function useServerInfo() {
@@ -84,12 +85,12 @@ export function GitIntegrationFields(props: {
         </div>
         <span className="hint">
           {PROVIDER_HINTS[v.gitProvider]}
-          {editing && v.gitProvider !== 'local' && ' Changing the hosting or its address removes the current access token.'}
+          {editing && isHostedProvider(v.gitProvider) && ' Changing the hosting or its address removes the current access token.'}
           {localOff && ' Local folders aren’t enabled on this server.'}
         </span>
       </div>
 
-      {v.gitProvider !== 'local' && (
+      {isHostedProvider(v.gitProvider) && (
         <label className={labelClass}>
           {GIT_PROVIDER_LABELS[v.gitProvider]} address
           <input className="mono" value={v.gitHostUrl} onChange={(e) => set({ gitHostUrl: e.target.value })} placeholder={DEFAULT_GIT_HOSTS[v.gitProvider]} />

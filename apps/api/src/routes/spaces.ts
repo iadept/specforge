@@ -81,9 +81,11 @@ function assertProviderAvailable(provider: SpaceRow['gitProvider'], gitLocalRoot
 // Which repo is synced: when it changes, the old sync point doesn't apply to the new one.
 type RepoFields = Pick<SpaceRow, 'gitProvider' | 'gitHostUrl' | 'gitlabProjectId' | 'githubRepo' | 'localRepoPath'>;
 const repoIdentity = (s: RepoFields) =>
-  s.gitProvider === 'local'
-    ? `local:${s.localRepoPath}`
-    : `${hostIdentity(s)}/${s.gitProvider === 'gitlab' ? s.gitlabProjectId : s.githubRepo}`;
+  s.gitProvider === 'none'
+    ? 'none'
+    : s.gitProvider === 'local'
+      ? `local:${s.localRepoPath}`
+      : `${hostIdentity(s)}/${s.gitProvider === 'gitlab' ? s.gitlabProjectId : s.githubRepo}`;
 // A token works on one hosting: when the hosting or its URL changes, the old token is deleted.
 const hostIdentity = (s: RepoFields) => `${s.gitProvider}:${gitHostUrl(s.gitProvider, s.gitHostUrl)}`;
 

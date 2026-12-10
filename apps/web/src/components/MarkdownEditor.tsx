@@ -18,7 +18,7 @@ import {
   wrapInHeadingCommand,
   wrapInOrderedListCommand,
 } from '@milkdown/kit/preset/commonmark';
-import { toggleStrikethroughCommand } from '@milkdown/kit/preset/gfm';
+import { insertTableCommand, toggleStrikethroughCommand } from '@milkdown/kit/preset/gfm';
 import type { Mark } from '@milkdown/kit/prose/model';
 import { Plugin } from '@milkdown/kit/prose/state';
 import type { EditorView as ProseView } from '@milkdown/kit/prose/view';
@@ -50,6 +50,7 @@ type ActiveFormats = {
   bullet: boolean;
   ordered: boolean;
   quote: boolean;
+  table: boolean;
 };
 const EMPTY_FORMATS: ActiveFormats = {
   strong: false,
@@ -60,6 +61,7 @@ const EMPTY_FORMATS: ActiveFormats = {
   bullet: false,
   ordered: false,
   quote: false,
+  table: false,
 };
 
 function computeActive(view: ProseView): ActiveFormats {
@@ -80,6 +82,7 @@ function computeActive(view: ProseView): ActiveFormats {
     else if (node.type.name === 'bullet_list') formats.bullet = true;
     else if (node.type.name === 'ordered_list') formats.ordered = true;
     else if (node.type.name === 'blockquote') formats.quote = true;
+    else if (node.type.name === 'table') formats.table = true;
   }
   formats.strong = markOn('strong');
   formats.em = markOn('emphasis');
@@ -103,6 +106,7 @@ const italicIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="2
 const strikeIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M3.25 13.7404C3.0375 13.7404 2.85938 13.6684 2.71563 13.5246C2.57188 13.3808 2.5 13.2026 2.5 12.99C2.5 12.7774 2.57188 12.5993 2.71563 12.4558C2.85938 12.3122 3.0375 12.2404 3.25 12.2404H20.75C20.9625 12.2404 21.1406 12.3123 21.2843 12.4561C21.4281 12.5999 21.5 12.7781 21.5 12.9907C21.5 13.2033 21.4281 13.3814 21.2843 13.525C21.1406 13.6686 20.9625 13.7404 20.75 13.7404H3.25ZM10.9423 10.2596V6.62495H6.5673C6.2735 6.62495 6.02377 6.52201 5.8181 6.31613C5.61245 6.11026 5.50963 5.86027 5.50963 5.56615C5.50963 5.27205 5.61245 5.02083 5.8181 4.8125C6.02377 4.60417 6.2735 4.5 6.5673 4.5H17.4423C17.7361 4.5 17.9858 4.60294 18.1915 4.80883C18.3971 5.01471 18.5 5.2647 18.5 5.5588C18.5 5.85292 18.3971 6.10413 18.1915 6.31245C17.9858 6.52078 17.7361 6.62495 17.4423 6.62495H13.0673V10.2596H10.9423ZM10.9423 15.7211H13.0673V18.4423C13.0673 18.7361 12.9643 18.9858 12.7584 19.1915C12.5526 19.3971 12.3026 19.5 12.0085 19.5C11.7144 19.5 11.4631 19.3962 11.2548 19.1887C11.0465 18.9811 10.9423 18.7291 10.9423 18.4327V15.7211Z"/></svg>`;
 const codeIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M9.4 16.6L4.8 12L9.4 7.4L8 6L2 12L8 18L9.4 16.6ZM14.6 16.6L19.2 12L14.6 7.4L16 6L22 12L16 18L14.6 16.6Z"/></svg>`;
 const linkIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M17.0385 19.5003V16.5388H14.0769V15.0388H17.0385V12.0773H18.5384V15.0388H21.5V16.5388H18.5384V19.5003H17.0385ZM10.8077 16.5388H7.03845C5.78282 16.5388 4.7125 16.0963 3.8275 15.2114C2.9425 14.3266 2.5 13.2564 2.5 12.0009C2.5 10.7454 2.9425 9.67504 3.8275 8.78979C4.7125 7.90454 5.78282 7.46191 7.03845 7.46191H10.8077V8.96186H7.03845C6.1987 8.96186 5.48235 9.25834 4.8894 9.85129C4.29645 10.4442 3.99998 11.1606 3.99998 12.0003C3.99998 12.8401 4.29645 13.5564 4.8894 14.1494C5.48235 14.7423 6.1987 15.0388 7.03845 15.0388H10.8077V16.5388ZM8.25 12.7503V11.2504H15.75V12.7503H8.25ZM21.5 12.0003H20C20 11.1606 19.7035 10.4442 19.1106 9.85129C18.5176 9.25834 17.8013 8.96186 16.9615 8.96186H13.1923V7.46191H16.9615C18.2171 7.46191 19.2875 7.90441 20.1725 8.78939C21.0575 9.67439 21.5 10.7447 21.5 12.0003Z"/></svg>`;
+const tableIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M20 3H5C3.9 3 3 3.9 3 5V19C3 20.1 3.9 21 5 21H20C21.1 21 22 20.1 22 19V5C22 3.9 21.1 3 20 3ZM20 5V8H5V5H20ZM15 19H10V10H15V19ZM5 10H8V19H5V10ZM17 19V10H20V19H17Z"/></svg>`;
 
 const templateIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M4 3.5h16v5H4zM5.5 5v2h13V5zM4 10.5h7v10H4zm1.5 1.5v7h4v-7zM13 10.5h7V12h-7zm0 3.5h7v1.5h-7zm0 3.5h5V19h-5z"/></svg>`;
 
@@ -356,6 +360,9 @@ function VisualEditor({
         <ToolButton icon={bulletListIcon} label="Bullet list" on={active.bullet} onClick={() => run((ctx) => ctx.get(commandsCtx).call(wrapInBulletListCommand.key))} />
         <ToolButton icon={orderedListIcon} label="Numbered list" on={active.ordered} onClick={() => run((ctx) => ctx.get(commandsCtx).call(wrapInOrderedListCommand.key))} />
         <ToolButton icon={quoteIcon} label="Quote" on={active.quote} onClick={() => run((ctx) => ctx.get(commandsCtx).call(wrapInBlockquoteCommand.key))} />
+        <span className="divider" />
+        {/* A 3×3 table with a header row at the cursor. */}
+        <ToolButton icon={tableIcon} label="Table" on={active.table} onClick={() => run((ctx) => ctx.get(commandsCtx).call(insertTableCommand.key, { row: 3, col: 3 }))} />
         {onTemplate && (
           <>
             <span className="divider" />

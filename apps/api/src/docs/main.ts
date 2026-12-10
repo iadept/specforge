@@ -1,5 +1,5 @@
-import type { TreeNodeDto } from '@specforge/shared';
-import { and, asc, eq, isNull, like, ne, or, sql } from 'drizzle-orm';
+import { type TreeNodeDto, trimBody } from '@specforge/shared';
+import { and, eq, isNull, like, ne, or, sql } from 'drizzle-orm';
 import { type Db, isUniqueViolation } from '../db/index.js';
 import { node, nodeCurrent, nodeVersion } from '../db/schema.js';
 import { HttpError, conflict, notFound } from '../errors.js';
@@ -10,7 +10,6 @@ import {
   pickSlug,
   putBlob,
   slugTakenError,
-  sortKeyAfter,
   type Tx,
   versionBody,
   versionColumns,
@@ -55,15 +54,6 @@ async function slugTaken(tx: Tx, spaceId: string, parentId: string | null, slug:
   return Boolean(found);
 }
 
-async function nextSortKey(tx: Tx, spaceId: string, parentId: string | null) {
-  const [row] = await tx
-    .select({ max: sql<string | null>`max(${nodeVersion.sortKey})` })
-    .from(nodeCurrent)
-    .innerJoin(nodeVersion, eq(nodeVersion.id, nodeCurrent.nodeVersionId))
-    .where(siblingsOf(spaceId, parentId));
-  return sortKeyAfter(row?.max);
-}
-
 // Node descendants by path prefix; slug consists of [a-z0-9-], so LIKE needs no escaping.
 const descendantsOf = (spaceId: string, path: string) =>
   and(eq(nodeCurrent.spaceId, spaceId), like(nodeCurrent.path, `${path}/%`));
@@ -81,7 +71,8 @@ async function guardSlug<T>(run: () => Promise<T>) {
 // Working state of main: node_current. Git commit only via the sync button.
 export function mainScope(db: Db, spaceId: string): DocScope {
   return {
-    tree: () => currentNodes(db).where(eq(nodeCurrent.spaceId, spaceId)).orderBy(asc(nodeVersion.sortKey), asc(nodeVersion.slug)),
+    // Siblings by name only, byte order as in git and the feature scope.
+    tree: () => currentNodes(db).where(eq(nodeCurrent.spaceId, spaceId)).orderBy(sql`${nodeVersion.slug} collate "C"`),
 
     node: (nodeId) => loadNode(db, spaceId, nodeId),
 
@@ -103,8 +94,7 @@ export function mainScope(db: Db, spaceId: string): DocScope {
               nodeId: created!.id,
               parentId: input.parentId,
               slug,
-              sortKey: await nextSortKey(tx, spaceId, input.parentId),
-              blobSha: await putBlob(tx, input.body),
+              blobSha: await putBlob(tx, trimBody(input.body)),
               authorId,
             })
             .returning({ id: nodeVersion.id });
@@ -129,18 +119,15 @@ export function mainScope(db: Db, spaceId: string): DocScope {
           const previous = await versionBody(tx, current.versionId);
           const slug = input.slug ?? current.slug;
           const parentId = input.parentId === undefined ? current.parentId : input.parentId;
-          const text = input.body ?? previous.body;
+          const text = input.body === undefined ? previous.body : trimBody(input.body);
           const moved = parentId !== current.parentId;
           if (slug === current.slug && !moved && text === previous.body) return;
 
           let path = current.path;
-          let sortKey = current.sortKey;
           if (slug !== current.slug || moved) {
             const target = parentId ? await loadNode(tx, spaceId, parentId) : null;
             assertMoveTarget(current, target);
             if (await slugTaken(tx, spaceId, parentId, slug, nodeId)) throw slugTakenError();
-            // A moved node goes last in the new folder.
-            if (moved) sortKey = await nextSortKey(tx, spaceId, parentId);
             path = childPath(target?.path ?? null, slug);
             await tx
               .update(nodeCurrent)
@@ -154,7 +141,6 @@ export function mainScope(db: Db, spaceId: string): DocScope {
               nodeId,
               parentId,
               slug,
-              sortKey,
               blobSha: await putBlob(tx, text),
               meta: previous.meta,
               authorId,

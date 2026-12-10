@@ -33,8 +33,9 @@ export async function projectRepo(app: FastifyInstance, s: SpaceRow): Promise<Do
   return s.gitProvider === 'github' ? githubRepo(githubApiUrl(host), token, s.githubRepo!) : gitlabRepo(host, token, s.gitlabProjectId!);
 }
 
-// Why sync isn't possible: no repo specified or no way to connect to it.
+// Why sync isn't possible: no git integration, no repo specified or no way to connect to it.
 export function cannotSync(s: SpaceRow): never {
+  if (s.gitProvider === 'none') throw new HttpError(400, 'git_disabled', 'This project has no git integration: its docs live only in Specforge');
   if (s.gitProvider === 'local') {
     if (!s.localRepoPath) throw new HttpError(400, 'local_repo_missing', 'Set the git folder path in the project settings first');
     throw new HttpError(503, 'local_git_unavailable', 'Local git folders are not enabled on this server (GIT_LOCAL_ROOT)');

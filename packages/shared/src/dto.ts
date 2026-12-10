@@ -11,15 +11,18 @@ const slug = z
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Lowercase Latin letters, digits and hyphens only');
 
 
-// Where the docs repository lives: GitLab, GitHub or a git folder on the server (inside GIT_LOCAL_ROOT).
-export const GIT_PROVIDERS = ['gitlab', 'github', 'local'] as const;
+// Where the docs repository lives: GitLab, GitHub, a git folder on the server (inside GIT_LOCAL_ROOT),
+// or none: docs live only in Specforge and nothing is synced.
+export const GIT_PROVIDERS = ['gitlab', 'github', 'local', 'none'] as const;
 export type GitProvider = (typeof GIT_PROVIDERS)[number];
 export const gitProviderSchema = z.enum(GIT_PROVIDERS);
-export const GIT_PROVIDER_LABELS: Record<GitProvider, string> = { gitlab: 'GitLab', github: 'GitHub', local: 'Local git folder' };
+export const GIT_PROVIDER_LABELS: Record<GitProvider, string> = { gitlab: 'GitLab', github: 'GitHub', local: 'Local git folder', none: 'None' };
 // Hosting URL if the project doesn't set one: gitlab.com and github.com.
 export const DEFAULT_GIT_HOSTS = { gitlab: 'https://gitlab.com', github: 'https://github.com' } as const;
+// Providers with a hosting address and an access token.
+export const isHostedProvider = (provider: GitProvider): provider is keyof typeof DEFAULT_GIT_HOSTS => provider in DEFAULT_GIT_HOSTS;
 export const gitHostUrl = (provider: GitProvider, hostUrl: string | null) =>
-  provider === 'local' ? null : (hostUrl ?? DEFAULT_GIT_HOSTS[provider]);
+  isHostedProvider(provider) ? (hostUrl ?? DEFAULT_GIT_HOSTS[provider]) : null;
 const hostUrl = z
   .string()
   .trim()
@@ -142,7 +145,7 @@ export const spaceDto = z.object({
   name: z.string(),
   slug: z.string(),
   gitProvider: gitProviderSchema,
-  // GitLab or GitHub project URL (with the default applied); null means a git folder on the server.
+  // GitLab or GitHub project URL (with the default applied); null means a git folder on the server or no git.
   gitHostUrl: z.string().nullable(),
   gitlabProjectId: z.number().nullable(),
   githubRepo: z.string().nullable(),

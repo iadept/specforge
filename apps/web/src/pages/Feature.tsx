@@ -33,6 +33,8 @@ export function FeaturePage() {
   const space = useSpace(ref.spaceId);
   // Whether the project has an accessible repository: then Done pushes main to git right away.
   const { canSync } = useProjectSync(ref.spaceId);
+  // A project without git integration: no branches, Sync or git status.
+  const noGit = space.data?.gitProvider === 'none';
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
@@ -113,7 +115,7 @@ export function FeaturePage() {
   const defaultBranch = space.data?.defaultBranch ?? 'main';
   const confirmMerge = () => {
     const branch = f.gitBranch && space.data?.deleteBranchOnDone ? ` and the branch ${f.gitBranch} deleted` : '';
-    const git = canSync ? `Main will be pushed to ${defaultBranch} in git${branch}.` : 'Sync the project to push them to git.';
+    const git = noGit ? '' : canSync ? `Main will be pushed to ${defaultBranch} in git${branch}.` : 'Sync the project to push them to git.';
     if (window.confirm(`Merge “${f.title}” into main? Its ${f.changeCount} change(s) will be applied to main. ${git}`)) {
       merge.mutate();
     }
@@ -162,7 +164,7 @@ export function FeaturePage() {
             {merge.isPending ? 'Merging…' : 'Done'}
           </button>
         )}
-        {canMerge && (f.gitState !== 'synced' || f.syncing) && (
+        {canMerge && !noGit && (f.gitState !== 'synced' || f.syncing) && (
           <button className="secondary" onClick={confirmSync} disabled={sync.isPending || f.syncing}>
             <SyncIcon />
             {sync.isPending || f.syncing ? 'Syncing…' : 'Sync'}
@@ -208,7 +210,7 @@ export function FeaturePage() {
         </div>
       )}
       {rebase.isSuccess && <p className="muted">Updated from main.</p>}
-      {merge.data && <MergeResult result={merge.data} defaultBranch={defaultBranch} />}
+      {merge.data && <MergeResult result={merge.data} defaultBranch={defaultBranch} noGit={noGit} />}
       {merge.error && !mergeConflicts && <p className="error">{merge.error.message}</p>}
       {rebase.error && !rebaseConflicts && <p className="error">{rebase.error.message}</p>}
       {(mergeConflicts ?? rebaseConflicts) && (
@@ -277,6 +279,7 @@ export function FeaturePage() {
               <th>Updated</th>
               <td>{formatDate(f.updatedAt)}</td>
             </tr>
+            {!noGit && (
             <tr>
               <th>Git status</th>
               <td>
@@ -294,6 +297,7 @@ export function FeaturePage() {
                 )}
               </td>
             </tr>
+            )}
           </tbody>
         </table>
         {update.error && <p className="error">{update.error.message}</p>}
@@ -402,8 +406,9 @@ function FeatureDescription({
 }
 
 // Done result: merge into main and, if the feature had a branch, the git step.
-function MergeResult({ result, defaultBranch }: { result: MergeResultDto; defaultBranch: string }) {
+function MergeResult({ result, defaultBranch, noGit }: { result: MergeResultDto; defaultBranch: string; noGit: boolean }) {
   const { git } = result;
+  if (noGit) return <p className="muted">Merged into main.</p>;
   if (!git) return <p className="muted">Merged into main. Sync the project to push the changes to git.</p>;
   if (git.error) return <p className="error">Merged into main, but the git step failed: {git.error} Sync the project to push the changes.</p>;
   const pushed = git.sync?.pushed ?? 0;

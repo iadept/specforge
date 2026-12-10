@@ -259,4 +259,18 @@ describe('project sync', () => {
     await s.ownerApi.patch(s.base, { gitlabProjectId: null });
     expect((await s.ownerApi.post(`${s.base}/sync`)).json().error).toBe('gitlab_project_missing');
   });
+
+  it('does nothing with git for a project without git integration', async () => {
+    const s = await setup();
+    // Switching to none drops the hosting token and the sync point.
+    expect((await s.ownerApi.patch(s.base, { gitProvider: 'none' })).json()).toMatchObject({ gitProvider: 'none', gitHostUrl: null });
+    expect((await s.ownerApi.get(`${s.base}/git-token`)).json().connection).toBeNull();
+    expect(await s.status()).toMatchObject({ provider: 'none', configured: false, connected: false, lastSyncedSha: null });
+    expect((await s.ownerApi.post(`${s.base}/sync`)).json().error).toBe('git_disabled');
+    expect((await s.ownerApi.put(`${s.base}/git-token`, { token: 'tok' })).json().error).toBe('token_not_needed');
+
+    // Docs still work: they live only in Specforge.
+    expect((await s.ownerApi.post(`${s.base}/nodes`, { parentId: null, kind: 'doc', name: 'Note', body: 'text' })).statusCode).toBe(201);
+    expect(pushed).toHaveLength(0);
+  });
 });

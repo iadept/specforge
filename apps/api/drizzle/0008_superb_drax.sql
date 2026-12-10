@@ -1,0 +1,1 @@
+ALTER TYPE "public"."git_provider" ADD VALUE 'none';

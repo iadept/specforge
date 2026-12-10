@@ -1,6 +1,11 @@
 # Changelog
 
-## [0.3.0] - In progress
+## [0.4.0] - 
+
+- Project wo integration
+- Table in editor
+
+## [0.3.0] - 2026-12-09
 
 - Improve git workflow
 - Minor UI update

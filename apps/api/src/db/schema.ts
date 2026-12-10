@@ -211,7 +211,6 @@ export const nodeVersion = pgTable(
     parentId: uuid('parent_id').references(() => node.id),
     // File name without extension; also the node name. There is no separate title.
     slug: text('slug').notNull(),
-    sortKey: text('sort_key').notNull(),
     blobSha: text('blob_sha').references(() => blob.sha256),
     meta: jsonb('meta').notNull().default({}),
     // null means an external git author not matched to a user.
