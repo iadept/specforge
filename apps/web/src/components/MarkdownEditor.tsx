@@ -19,25 +19,42 @@ import {
   wrapInOrderedListCommand,
 } from '@milkdown/kit/preset/commonmark';
 import { insertTableCommand, toggleStrikethroughCommand } from '@milkdown/kit/preset/gfm';
-import type { Mark } from '@milkdown/kit/prose/model';
+import { Fragment, type Mark, type Node as ProseNode, Slice } from '@milkdown/kit/prose/model';
 import { Plugin } from '@milkdown/kit/prose/state';
 import type { EditorView as ProseView } from '@milkdown/kit/prose/view';
 import { $prose, insert } from '@milkdown/kit/utils';
 import CodeMirror, { EditorView, keymap, Prec, type ReactCodeMirrorRef } from '@uiw/react-codemirror';
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { useResolvedTheme } from '../theme';
 
 export type EditorMode = 'visual' | 'source';
 
 // Paste as a link only safe schemes, so javascript: doesn't come in from the clipboard.
 const URL_PATTERN = /^(https?:\/\/|mailto:)\S+$/i;
 
-// Selected text becomes a link; with no selection, text with the link is inserted.
+// The link replaces the selection with its text; if the text is the selection itself, it keeps its formatting.
 function applyLink(view: ProseView, mark: Mark, text: string) {
   const { from, to, empty } = view.state.selection;
-  const tr = empty
-    ? view.state.tr.insertText(text, from).addMark(from, from + text.length, mark)
-    : view.state.tr.addMark(from, to, mark);
+  const tr =
+    !empty && text === view.state.doc.textBetween(from, to, ' ')
+      ? view.state.tr.addMark(from, to, mark)
+      : view.state.tr.insertText(text, from, to).addMark(from, from + text.length, mark);
   view.dispatch(tr.removeStoredMark(mark.type).scrollIntoView());
+}
+
+// A heading copied from a page carries font-weight: bold, which turns into a strong mark; a heading is already bold.
+function stripHeadingBold(fragment: Fragment): Fragment {
+  const nodes: ProseNode[] = [];
+  fragment.forEach((node) => {
+    if (node.type.name === 'heading') {
+      const inline: ProseNode[] = [];
+      node.content.forEach((child) => inline.push(child.mark(child.marks.filter((m) => m.type.name !== 'strong'))));
+      nodes.push(node.copy(Fragment.fromArray(inline)));
+    } else {
+      nodes.push(node.isLeaf ? node : node.copy(stripHeadingBold(node.content)));
+    }
+  });
+  return Fragment.fromArray(nodes);
 }
 
 // Which formatting toolbar buttons are active now (at the cursor or in the selection).
@@ -115,6 +132,7 @@ const linkShortcuts = $prose(
   (ctx) =>
     new Plugin({
       props: {
+        transformPasted: (slice) => new Slice(stripHeadingBold(slice.content), slice.openStart, slice.openEnd),
         handleKeyDown: (_, event) => {
           // code, not key: the shortcut must also work in the Russian layout.
           if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.code !== 'KeyK') return false;
@@ -127,7 +145,10 @@ const linkShortcuts = $prose(
             const text = event.clipboardData?.getData('text/plain').trim() ?? '';
             if (!URL_PATTERN.test(text) || view.state.selection.$from.parent.type.spec.code) return false;
             event.preventDefault();
-            applyLink(view, linkSchema.type(ctx).create({ href: text }), text);
+            // Over a selection the address links the selected text; otherwise the address itself is inserted.
+            const { from, to, empty } = view.state.selection;
+            const label = empty ? text : view.state.doc.textBetween(from, to, ' ');
+            applyLink(view, linkSchema.type(ctx).create({ href: text }), label);
             return true;
           },
         },
@@ -166,8 +187,10 @@ const sourceLinks = [
 
 // The visual editor reports changes with a delay; before saving or switching modes
 // take the text directly via flush(). insertLink and insertMarkdown insert at the cursor.
+// selectedText is the plain text of the selection: the default text of a new link.
 export type MarkdownEditorHandle = {
   flush: () => string | null;
+  selectedText: () => string;
   insertLink: (href: string, text: string) => void;
   insertMarkdown: (markdown: string) => void;
 };
@@ -202,14 +225,23 @@ function SourceEditor({
   handle?: Ref<MarkdownEditorHandle>;
 }) {
   const cm = useRef<ReactCodeMirrorRef>(null);
+  const theme = useResolvedTheme();
 
   useImperativeHandle(handle, () => ({
     flush: () => null,
+    selectedText: () => {
+      const view = cm.current?.view;
+      if (!view) return '';
+      const { from, to } = view.state.selection.main;
+      return view.state.sliceDoc(from, to);
+    },
     insertLink: (href, text) => {
       const view = cm.current?.view;
       if (!view) return;
       const { from, to } = view.state.selection.main;
-      const label = from === to ? text.replace(/[[\]]/g, '\\$&') : view.state.sliceDoc(from, to);
+      const selected = view.state.sliceDoc(from, to);
+      // The selection itself stays as is (with its Markdown); other text is escaped.
+      const label = from !== to && text === selected ? selected : text.replace(/[[\]]/g, '\\$&');
       const insert = `[${label}](${href})`;
       view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, scrollIntoView: true });
       view.focus();
@@ -229,6 +261,8 @@ function SourceEditor({
       value={value}
       onChange={onChange}
       extensions={[markdown(), EditorView.lineWrapping, sourceLinks]}
+      // The default syntax highlighting is for a light background: in the dark theme links and addresses come out dark blue.
+      theme={theme}
       minHeight="420px"
       className="source-editor"
     />
@@ -269,6 +303,14 @@ function VisualEditor({
       const md = dropEmptyLineBreaks(raw);
       onChangeRef.current(md);
       return md;
+    },
+    selectedText: () => {
+      let text = '';
+      crepeRef.current?.editor.action((ctx) => {
+        const { state } = ctx.get(editorViewCtx);
+        text = state.doc.textBetween(state.selection.from, state.selection.to, ' ');
+      });
+      return text;
     },
     insertLink: (href, text) => {
       crepeRef.current?.editor.action((ctx) => {

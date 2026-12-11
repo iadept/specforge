@@ -146,6 +146,35 @@ describe('editing', () => {
     expect(tree.map((n) => n.path).sort()).toEqual(['doc', 'from', 'inner', 'inner/leaf', 'to', 'to/inner']);
   });
 
+  it('fixes links to moved documents and their own links', async () => {
+    const s = await setup();
+    const auth = await s.create({ parentId: null, kind: 'folder', name: 'Auth' });
+    const models = await s.create({ parentId: null, kind: 'folder', name: 'Models' });
+    const user = await s.create({ parentId: auth.id, kind: 'doc', name: 'User', body: 'See [overview](../overview.md).' });
+    const overview = await s.create({ parentId: null, kind: 'doc', name: 'Overview', body: '[User](./auth/user.md#fields) and [Auth](./auth/index.md)' });
+    const read = async (n: DocDto) => ((await s.ownerApi.get(`${s.base}/nodes/${n.id}`)).json() as DocDto).body;
+
+    // Moving a document: links to it and its own relative links.
+    const moved = await s.ownerApi.patch(`${s.base}/nodes/${user.id}`, { baseVersionId: user.versionId, parentId: models.id });
+    expect(moved.statusCode, moved.body).toBe(200);
+    expect(moved.json()).toMatchObject({ path: 'models/user', body: 'See [overview](../overview.md).' });
+    expect(await read(overview)).toBe('[User](./models/user.md#fields) and [Auth](./auth/index.md)');
+
+    // Renaming a folder: links to the folder and to documents inside it.
+    const res = await s.ownerApi.patch(`${s.base}/nodes/${models.id}`, { baseVersionId: models.versionId, slug: 'entities' });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(await read(overview)).toBe('[User](./entities/user.md#fields) and [Auth](./auth/index.md)');
+
+    // Moving into a deeper folder rewrites the document's own links.
+    const current = (await s.ownerApi.get(`${s.base}/nodes/${user.id}`)).json() as DocDto;
+    await s.ownerApi.patch(`${s.base}/nodes/${user.id}`, { baseVersionId: current.versionId, parentId: auth.id });
+    const inner = await s.create({ parentId: auth.id, kind: 'folder', name: 'Inner' });
+    const again = (await s.ownerApi.get(`${s.base}/nodes/${user.id}`)).json() as DocDto;
+    await s.ownerApi.patch(`${s.base}/nodes/${user.id}`, { baseVersionId: again.versionId, parentId: inner.id });
+    expect(await read(user)).toBe('See [overview](../../overview.md).');
+    expect(await read(overview)).toBe('[User](./auth/inner/user.md#fields) and [Auth](./auth/index.md)');
+  });
+
   it('deletes a folder with its subtree', async () => {
     const s = await setup();
     const folder = await s.create({ parentId: null, kind: 'folder', name: 'Folder' });

@@ -4,6 +4,8 @@
 
 - Project wo integration
 - Table in editor
+- Improve UI
+- Moving or renaming a document fixes links to it
 
 ## [0.3.0] - 2026-12-09
 

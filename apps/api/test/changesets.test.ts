@@ -105,6 +105,20 @@ describe('features', () => {
     expect(mainHistory.map((v) => v.id)).toEqual([doc.versionId]);
   });
 
+  it('fixes links in the feature when a document moves there', async () => {
+    const s = await setup();
+    const folder = await s.createMain({ parentId: null, kind: 'folder', name: 'Pay' });
+    const card = await s.createMain({ parentId: folder.id, kind: 'doc', name: 'Card' });
+    const overview = await s.createMain({ parentId: null, kind: 'doc', name: 'Overview', body: '[Card](./pay/card.md)' });
+    const { url } = await s.newFeature();
+
+    const res = await s.editorApi.patch(`${url}/nodes/${card.id}`, { baseVersionId: card.versionId, parentId: null });
+    expect(res.statusCode, res.body).toBe(200);
+    expect((await s.editorApi.get(`${url}/nodes/${overview.id}`)).json()).toMatchObject({ body: '[Card](./card.md)' });
+    // main is untouched until the feature is merged.
+    expect((await s.ownerApi.get(`${s.base}/nodes/${overview.id}`)).json()).toMatchObject({ body: '[Card](./pay/card.md)' });
+  });
+
   it('deletes nodes inside the feature only', async () => {
     const s = await setup();
     const folder = await s.createMain({ parentId: null, kind: 'folder', name: 'Pay' });

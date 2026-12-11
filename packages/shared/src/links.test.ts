@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nodeFile, relativeDocLink, resolveDocLink } from './links.js';
+import { nodeFile, relativeDocLink, relinkDoc, resolveDocLink } from './links.js';
 
 describe('nodeFile()', () => {
   it('maps folders to index.md and docs to <slug>.md', () => {
@@ -45,5 +45,44 @@ describe('resolveDocLink()', () => {
 
   it('rejects paths above the repository root', () => {
     expect(resolveDocLink('card.md', '../secret.md')).toBeNull();
+  });
+});
+
+describe('relinkDoc()', () => {
+  // auth/login.md moved to accounts/login.md; overview.md and payments/card.md stayed.
+  const files = new Map([
+    ['overview.md', 'overview.md'],
+    ['payments/card.md', 'payments/card.md'],
+    ['auth/login.md', 'accounts/login.md'],
+  ]);
+
+  it('rewrites links to a moved document, keeping the anchor', () => {
+    expect(relinkDoc('See [login](../auth/login.md#form).', 'payments/card.md', 'payments/card.md', files)).toBe(
+      'See [login](../accounts/login.md#form).',
+    );
+  });
+
+  it('rewrites the moved document\'s own links', () => {
+    expect(relinkDoc('[Card](../payments/card.md)', 'auth/login.md', 'accounts/deep/login.md', files)).toBe(
+      '[Card](../../payments/card.md)',
+    );
+  });
+
+  it('handles titles, angle brackets, images and reference definitions', () => {
+    const body = ['[a](./auth/login.md "Login")', '[b](<./auth/login.md>)', '![c](./auth/login.md)', '[d]: ./auth/login.md'].join('\n');
+    expect(relinkDoc(body, 'overview.md', 'overview.md', files)).toBe(
+      ['[a](./accounts/login.md "Login")', '[b](<./accounts/login.md>)', '![c](./accounts/login.md)', '[d]: ./accounts/login.md'].join('\n'),
+    );
+  });
+
+  it('leaves external, unknown and unchanged links, and code alone', () => {
+    const body = [
+      '[x](https://example.com/auth/login.md) [y](./missing.md) [z](./payments/card.md) [t](#top)',
+      '`[c](./auth/login.md)`',
+      '```',
+      '[f](./auth/login.md)',
+      '```',
+    ].join('\n');
+    expect(relinkDoc(body, 'overview.md', 'overview.md', files)).toBe(body);
   });
 });

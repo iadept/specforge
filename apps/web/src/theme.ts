@@ -39,5 +39,20 @@ export function useTheme(): Theme {
   );
 }
 
-darkQuery.addEventListener('change', apply);
+// The theme actually applied: "system" is resolved to light or dark. For things CSS variables can't reach, like editor syntax highlighting.
+export function useResolvedTheme(): 'light' | 'dark' {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'),
+  );
+}
+
+// An OS theme change matters only for "system", but subscribers re-read the resolved theme anyway.
+darkQuery.addEventListener('change', () => {
+  apply();
+  listeners.forEach((l) => l());
+});
 apply();

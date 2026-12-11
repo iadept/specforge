@@ -8,6 +8,7 @@ import { type DocScope, readDoc } from '../docs/common.js';
 import { assertOpen, featureScope, loadChangeset } from '../docs/feature.js';
 import { syncFeature, syncInBackground } from '../docs/feature-sync.js';
 import { mainScope } from '../docs/main.js';
+import { relinkAfterMove } from '../docs/relink.js';
 import { HttpError, notFound } from '../errors.js';
 import { projectRepo } from './sync.js';
 
@@ -38,10 +39,15 @@ function docRoutesAt(app: FastifyInstance, prefix: string, resolve: ResolveScope
   });
 
   // Saving creates a new node version; a git commit happens only via the sync button.
+  // A move or rename also fixes links to the moved files across the tree.
   app.patch(`${prefix}/nodes/:nodeId`, async (request) => {
     const { nodeId } = nodeParams.parse(request.params);
     const scope = await resolve(request, 'edit');
-    await scope.update(nodeId, updateNodeBody.parse(request.body), request.auth!.user.id);
+    const input = updateNodeBody.parse(request.body);
+    const authorId = request.auth!.user.id;
+    const before = input.slug !== undefined || input.parentId !== undefined ? await scope.tree() : null;
+    await scope.update(nodeId, input, authorId);
+    if (before) await relinkAfterMove(app.db, scope, before, authorId);
     await afterChange?.(request);
     return readDoc(app.db, scope, nodeId);
   });

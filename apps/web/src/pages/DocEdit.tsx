@@ -35,7 +35,8 @@ function EditForm({ docRef, doc }: { docRef: DocRef; doc: DocDto }) {
   const [body, setBody] = useState(doc.body);
   const [mode, setMode] = useState<EditorMode>('visual');
   const editor = useRef<MarkdownEditorHandle>(null);
-  const [pickingLink, setPickingLink] = useState(false);
+  // The open "Link to document" dialog with the text selected when it opened; undefined means closed.
+  const [pickingLink, setPickingLink] = useState<{ text: string } | undefined>(undefined);
   const [pickingTemplate, setPickingTemplate] = useState(false);
 
   const dirty = body !== doc.body;
@@ -119,7 +120,7 @@ function EditForm({ docRef, doc }: { docRef: DocRef; doc: DocDto }) {
                 mode={mode}
                 value={body}
                 onChange={setBody}
-                onDocLink={() => setPickingLink(true)}
+                onDocLink={() => setPickingLink({ text: editor.current?.selectedText() ?? '' })}
                 onTemplate={() => setPickingTemplate(true)}
               />
             </Suspense>
@@ -130,10 +131,11 @@ function EditForm({ docRef, doc }: { docRef: DocRef; doc: DocDto }) {
         <DocLinkPicker
           docRef={docRef}
           excludeId={doc.id}
-          onClose={() => setPickingLink(false)}
-          onPick={(target) => {
-            setPickingLink(false);
-            editor.current?.insertLink(relativeDocLink(nodeFile(doc), nodeFile(target)), target.slug);
+          initialText={pickingLink.text}
+          onClose={() => setPickingLink(undefined)}
+          onPick={(target, text) => {
+            setPickingLink(undefined);
+            editor.current?.insertLink(relativeDocLink(nodeFile(doc), nodeFile(target)), text);
           }}
         />
       )}

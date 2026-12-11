@@ -40,6 +40,11 @@ export function invalidateTree(queryClient: QueryClient, ref: DocRef) {
   if (ref.featureId) queryClient.invalidateQueries({ queryKey: featuresKey(ref.spaceId) });
 }
 
+// After a move or rename: the server fixes links in other documents, so cached documents are stale.
+export function invalidateDocs(queryClient: QueryClient, ref: DocRef) {
+  queryClient.invalidateQueries({ queryKey: [...refKey(ref), 'node'] });
+}
+
 export function useSpace(id: string) {
   return useQuery({ queryKey: ['space', id], queryFn: () => api.get<SpaceDto>(`/spaces/${id}`) });
 }

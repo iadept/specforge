@@ -1111,13 +1111,13 @@ button.nav-tab:hover:not(:disabled) {
   background: var(--surface);
   color: var(--ink);
 }
-.source-editor .cm-gutters {
+.source-editor .cm-editor .cm-gutters {
   background: var(--surface-sunken);
   border-right: 1px solid var(--line);
   color: var(--ink-muted);
 }
-.source-editor .cm-activeLine,
-.source-editor .cm-activeLineGutter {
+.source-editor .cm-editor .cm-activeLine,
+.source-editor .cm-editor .cm-activeLineGutter {
   background: color-mix(in srgb, var(--surface-hover) 50%, transparent);
 }
 

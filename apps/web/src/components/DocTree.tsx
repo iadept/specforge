@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type CSSProperties, type DragEvent, type FormEvent, useEffect, useRef, useState } from 'react';
 import { NavLink, useNavigate, useParams } from 'react-router';
 import { api } from '../api';
-import { apiBase, type DocRef, docKey, docUrl, invalidateTree, useFeature, useTree } from '../space';
+import { apiBase, type DocRef, docKey, docUrl, invalidateDocs, invalidateTree, useFeature, useTree } from '../space';
 import { ChangeMark } from './Badges';
 import { ChevronIcon, DocIcon, DocPlusIcon, FolderIcon, FolderOpenIcon, FolderPlusIcon } from './Icons';
 
@@ -23,6 +23,7 @@ function useMoveNode(docRef: DocRef, onMoved: (doc: DocDto) => void) {
       api.patch<DocDto>(`${apiBase(docRef)}/nodes/${moved.id}`, { baseVersionId: moved.versionId, parentId }),
     onSuccess: (doc) => {
       invalidateTree(queryClient, docRef);
+      invalidateDocs(queryClient, docRef);
       queryClient.setQueryData(docKey(docRef, doc.id), doc);
       onMoved(doc);
     },
@@ -37,6 +38,7 @@ function useRenameNode(docRef: DocRef, onRenamed: () => void) {
       api.patch<DocDto>(`${apiBase(docRef)}/nodes/${node.id}`, { baseVersionId: node.versionId, slug }),
     onSuccess: (doc) => {
       invalidateTree(queryClient, docRef);
+      invalidateDocs(queryClient, docRef);
       queryClient.setQueryData(docKey(docRef, doc.id), doc);
       onRenamed();
     },
