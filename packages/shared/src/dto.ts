@@ -119,10 +119,6 @@ export const updateSpaceBody = z
     localRepoPath: localRepoPath.nullable(),
     gitUrl: z.string().trim().min(1).nullable(),
     defaultBranch: z.string().trim().min(1),
-    createBranchOnCreate: z.boolean(),
-    autoSyncFeatures: z.boolean(),
-    deleteBranchOnDone: z.boolean(),
-    deleteBranchOnDelete: z.boolean(),
     featureCommitMessage: z.string().trim().min(1).max(500),
     featureDoneCommitMessage: z.string().trim().min(1).max(500),
   })
@@ -152,10 +148,6 @@ export const spaceDto = z.object({
   localRepoPath: z.string().nullable(),
   gitUrl: z.string().nullable(),
   defaultBranch: z.string(),
-  createBranchOnCreate: z.boolean(),
-  autoSyncFeatures: z.boolean(),
-  deleteBranchOnDone: z.boolean(),
-  deleteBranchOnDelete: z.boolean(),
   featureCommitMessage: z.string(),
   featureDoneCommitMessage: z.string(),
 });
@@ -218,17 +210,6 @@ export type SyncStatusDto = {
   lastError: ApiError | null;
 };
 
-// Push a feature draft to its git branch.
-export type FeatureSyncResultDto = {
-  branch: string;
-  // How many files the commit wrote; 0 means the branch already matches the draft.
-  pushed: number;
-  // How many files were taken from branch commits into the draft.
-  pulled: number;
-  commitSha: string | null;
-  commitUrl: string | null;
-};
-
 export type SyncResultDto = {
   // Commit up to which main now matches git; null means no branch.
   commitSha: string | null;
@@ -242,15 +223,11 @@ export type SyncResultDto = {
   conflicts: string[];
   // Files that couldn't be placed in the tree (path taken by another node).
   skipped: string[];
-  // Features created from repository branches that had no feature before (names = branch names).
-  newFeatures: string[];
-  // Branches that couldn't be turned into a feature, with the reason.
-  failedBranches: string[];
 };
 
-// Git step after a feature merge: main pushed to the project branch, feature branch deleted (if configured).
+// Git step after a feature merge: main pushed to the project branch.
 // error means the step failed; the merge into main itself is already done.
-export type FeatureGitDoneDto = { sync: SyncResultDto | null; deletedBranch: string | null; error: string | null };
+export type FeatureGitDoneDto = { sync: SyncResultDto | null; error: string | null };
 // Response to Done: the feature after merging; git is null if the project has no accessible repository.
 export type MergeResultDto = ChangesetDto & { git: FeatureGitDoneDto | null };
 

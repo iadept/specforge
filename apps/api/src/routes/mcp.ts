@@ -56,7 +56,6 @@ function buildMcpServer(app: FastifyInstance, actor: McpUser) {
           id: changeset.id,
           title: changeset.title,
           status: changeset.status,
-          gitBranch: changeset.gitBranch,
           author: user.name,
           updatedAt: changeset.updatedAt,
         })
@@ -117,6 +116,23 @@ function buildMcpServer(app: FastifyInstance, actor: McpUser) {
     guarded(async ({ slug, feature }) => {
       const tree = await (await resolveScope(slug, feature)).tree();
       return tree.map((n) => ({ path: nodeFile(n), kind: n.kind })).sort((a, b) => a.path.localeCompare(b.path));
+    }),
+  );
+
+  server.registerTool(
+    'search_files',
+    {
+      description:
+        'Full-text search over file names and text: main by default, or a feature draft. Every word is a prefix, all words must match; best matches first, up to 30. Matches in "snippet" are wrapped in «».',
+      inputSchema: {
+        slug: z.string().describe('Project slug'),
+        query: z.string().describe('Words to look for, e.g. "refund policy"'),
+        feature: z.string().optional().describe('Feature id or title; main if omitted'),
+      },
+    },
+    guarded(async ({ slug, query, feature }) => {
+      const hits = await (await resolveScope(slug, feature)).search(query);
+      return hits.map((h) => ({ path: nodeFile(h), kind: h.kind, snippet: h.snippet }));
     }),
   );
 
@@ -224,13 +240,13 @@ function buildMcpServer(app: FastifyInstance, actor: McpUser) {
   );
 
   // Status changes as in the UI: Draft -> In progress, and Done is a merge into main
-  // (if the feature has a git branch, main is exported to the project branch and the feature branch is deleted).
+  // (if the project has a git repository, main is exported to the project branch).
   server.registerTool(
     'change_feature',
     {
       description:
         'Change the description and/or the status of a feature. status in_progress: start a draft. ' +
-        'status done: merge the feature into main (if the project has a git repository, main is pushed to git and, unless disabled in the project settings, the feature branch is deleted)',
+        'status done: merge the feature into main (if the project has a git repository, main is pushed to git)',
       inputSchema: {
         slug: z.string().describe('Project slug'),
         feature: z.string().describe('Feature id or title'),

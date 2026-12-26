@@ -47,6 +47,12 @@ export type TreeNodeDto = {
   versionId: string;
 };
 
+// Full-text search hit. The snippet wraps matched words in SEARCH_MARK_START / SEARCH_MARK_END.
+export const SEARCH_MARK_START = '«';
+export const SEARCH_MARK_END = '»';
+
+export type SearchHitDto = Pick<TreeNodeDto, 'id' | 'kind' | 'slug' | 'path'> & { snippet: string };
+
 export type DocDto = TreeNodeDto & {
   body: string;
   updatedAt: string;

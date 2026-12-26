@@ -211,3 +211,59 @@ describe('access', () => {
   });
 });
 
+
+describe('search', () => {
+  type Hit = { id: string; path: string; snippet: string };
+  const search = async (api: ReturnType<typeof client>, base: string, q: string) => {
+    const res = await api.get(`${base}/search?q=${encodeURIComponent(q)}`);
+    expect(res.statusCode, res.body).toBe(200);
+    return res.json() as Hit[];
+  };
+
+  it('finds documents by text and name, by word prefix, with the match highlighted', async () => {
+    const s = await setup();
+    const folder = await s.create({ parentId: null, kind: 'folder', name: 'Billing' });
+    const card = await s.create({ parentId: folder.id, kind: 'doc', name: 'Card payments', body: 'We accept refunds within 14 days.' });
+    await s.create({ parentId: null, kind: 'doc', name: 'Other', body: 'Nothing relevant here.' });
+
+    const byText = await search(s.ownerApi, s.base, 'refund');
+    expect(byText.map((h) => h.path)).toEqual(['billing/card-payments']);
+    expect(byText[0]!.snippet).toContain('«refunds»');
+
+    expect((await search(s.ownerApi, s.base, 'pay')).map((h) => h.id)).toEqual([card.id]);
+    expect((await search(s.ownerApi, s.base, 'billing')).map((h) => h.path)).toEqual(['billing']);
+    expect(await search(s.ownerApi, s.base, 'refund unicorn')).toEqual([]);
+    expect(await search(s.ownerApi, s.base, '  &|:( ')).toEqual([]);
+  });
+
+  it('follows edits and deletes', async () => {
+    const s = await setup();
+    const doc = await s.create({ parentId: null, kind: 'doc', name: 'Notes', body: 'alpha' });
+    await s.ownerApi.patch(`${s.base}/nodes/${doc.id}`, { baseVersionId: doc.versionId, body: 'omega' });
+    expect(await search(s.ownerApi, s.base, 'alpha')).toEqual([]);
+    expect(await search(s.ownerApi, s.base, 'omega')).toHaveLength(1);
+    await s.ownerApi.delete(`${s.base}/nodes/${doc.id}`);
+    expect(await search(s.ownerApi, s.base, 'omega')).toEqual([]);
+  });
+
+  it('searches a feature draft with its own edits, without touching main', async () => {
+    const s = await setup();
+    const doc = await s.create({ parentId: null, kind: 'doc', name: 'Spec', body: 'alpha' });
+    const feature = (await s.ownerApi.post(`${s.base}/changesets`, { title: 'Rewrite' })).json() as { id: string };
+    const fbase = `${s.base}/changesets/${feature.id}`;
+    expect((await search(s.ownerApi, fbase, 'alpha')).map((h) => h.path)).toEqual(['spec']);
+
+    const res = await s.ownerApi.patch(`${fbase}/nodes/${doc.id}`, { baseVersionId: doc.versionId, body: 'omega' });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(await search(s.ownerApi, fbase, 'alpha')).toEqual([]);
+    expect((await search(s.ownerApi, fbase, 'omega')).map((h) => h.path)).toEqual(['spec']);
+    expect(await search(s.ownerApi, s.base, 'omega')).toEqual([]);
+    expect(await search(s.ownerApi, s.base, 'alpha')).toHaveLength(1);
+  });
+
+  it('needs an existing project', async () => {
+    const s = await setup();
+    expect((await s.strangerApi.get(`${s.base}/search?q=a`)).statusCode).toBe(200);
+    expect((await s.strangerApi.get('/api/spaces/00000000-0000-4000-8000-000000000000/search?q=a')).statusCode).toBe(404);
+  });
+});

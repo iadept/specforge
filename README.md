@@ -6,11 +6,11 @@ The documents live in PostgreSQL, which is the source of truth; git is its mirro
 
 ## Features
 
-- **Projects and documents.** Any number of projects, each with its own document tree, a Markdown editor (visual and source modes) and version history.
-- **Features .** A feature is branch from main, describe new functionality, edits in it are copied on write and don't touch `main` until the feature is done. Feature statuses: Draft → In progress → Done (merge into `main`). A feature can be updated from `main` and pushed to its own git branch.
-- **Git sync.** Each project syncs `main` with GitLab or GitHub (gitlab.com, github.com or a self-hosted address such as GitLab self-managed or GitHub Enterprise), or with a git folder on the server (a bare or regular repository inside `GIT_LOCAL_ROOT`). GitLab and GitHub need a project access token (a bot or service account; requires `SECRETS_KEY`); a server folder needs none. Sync runs on demand. It also syncs branches: a branch in the repository that has no feature yet becomes a new Draft feature named after the branch, with the branch's file changes as its draft.
+- **Projects and documents.** Any number of projects, each with its own document tree, a Markdown editor (visual and source modes), version history and full-text search over document names and text (in `main` and in feature drafts).
+- **Features .** A feature is branch from main, describe new functionality, edits in it are copied on write and don't touch `main` until the feature is done. Feature statuses: Draft → In progress → Done (merge into `main`). A feature can be updated from `main`. Features live only in Specforge: they have no git branches, and reach git when they are merged into `main` and `main` is synced.
+- **Git sync.** Each project syncs `main` with GitLab or GitHub (gitlab.com, github.com or a self-hosted address such as GitLab self-managed or GitHub Enterprise), or with a git folder on the server (a bare or regular repository inside `GIT_LOCAL_ROOT`). GitLab and GitHub need a project access token (a bot or service account; requires `SECRETS_KEY`); a server folder needs none. Sync runs on demand; only `main` is synced, and marking a feature Done pushes `main` right away.
 - **Templates.** Each project has Markdown templates
-- **MCP server** at `/mcp` for AI agents (Claude Code, Cursor and others): list projects, CRUD folder and files, view/edit features and diff
+- **MCP server** at `/mcp` for AI agents (Claude Code, Cursor and others): list projects, CRUD folder and files, full-text search over files (`search_files`), view/edit features and diff
 - **Users.** An administrator creates users; there's no self-registration and no per-project roles — every user has the same access.
 
 ## Current status

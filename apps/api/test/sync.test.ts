@@ -61,7 +61,6 @@ beforeAll(async () => {
     if (p === '/api/v4/user') return json({ id: 1, username: 'owner', name: 'Owner', web_url: `${gitlabUrl}/owner` });
     if (p === `/api/v4/projects/${PROJECT}`) return json({ id: PROJECT });
     // Branch list: the fake has just one.
-    if (p === `${repo}/branches`) return json(head ? [{ name: 'main', commit: { id: head } }] : []);
     if (p === `${repo}/branches/main`) return head ? json({ commit: { id: head } }) : json({ message: '404 Branch Not Found' }, 404);
     if (p === `${repo}/tree`) {
       const files = [...commits.get(q('ref'))!.files.keys()].sort();

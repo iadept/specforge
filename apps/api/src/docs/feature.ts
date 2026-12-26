@@ -1,7 +1,7 @@
 import { CLOSED_CHANGESET_STATUSES, type FeatureEventKind, type TreeNodeDto, trimBody } from '@specforge/shared';
 import { and, desc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/index.js';
-import { changeset, changesetChange, changesetEvent, node, nodeCurrent, nodeVersion, snapshot, snapshotEntry } from '../db/schema.js';
+import { blob, changeset, changesetChange, changesetEvent, node, nodeCurrent, nodeVersion, snapshot, snapshotEntry } from '../db/schema.js';
 import { conflict, HttpError, notFound } from '../errors.js';
 import {
   assertMoveTarget,
@@ -9,6 +9,9 @@ import {
   type DocScope,
   pickSlug,
   putBlob,
+  SEARCH_LIMIT,
+  searchQuery,
+  searchSnippet,
   slugTakenError,
   type Tx,
   versionBody,
@@ -293,6 +296,27 @@ export function featureScope(db: Db, cs: ChangesetRow): DocScope {
           }
         }
       }),
+
+    // A draft has no stored search vector: it's built on the fly for the tree's versions, same formula as searchVector in main.ts.
+    search: async (text) => {
+      const query = searchQuery(text);
+      if (!query) return [];
+      const { tree } = await featureState(db, cs);
+      if (!tree.length) return [];
+      const vector = sql`setweight(to_tsvector('simple', replace(${nodeVersion.slug}, '-', ' ')), 'A') || to_tsvector('simple', coalesce(${blob.body}, ''))`;
+      const rows = await db
+        .select({ versionId: nodeVersion.id, snippet: searchSnippet(blob.body, query) })
+        .from(nodeVersion)
+        .leftJoin(blob, eq(blob.sha256, nodeVersion.blobSha))
+        .where(and(inArray(nodeVersion.id, tree.map((n) => n.versionId)), sql`${vector} @@ ${query}`))
+        .orderBy(sql`ts_rank(${vector}, ${query}) desc`, nodeVersion.slug)
+        .limit(SEARCH_LIMIT);
+      const byVersion = new Map(tree.map((n) => [n.versionId, n]));
+      return rows.map(({ versionId, snippet }) => {
+        const { id, kind, slug, path } = byVersion.get(versionId)!;
+        return { id, kind, slug, path, snippet };
+      });
+    },
 
     // The feature's own versions and main's versions from before it started.
     history: or(

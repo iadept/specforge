@@ -9,10 +9,8 @@ import { githubApiUrl, githubRepo } from '../github.js';
 import { gitlabRepo } from '../gitlab.js';
 import { localRepo, localRepoDir } from '../localgit.js';
 import { decryptSecret } from '../secrets.js';
-import { commitMessage } from '../docs/feature-sync.js';
 import { syncProjectInBackground } from '../sync/background.js';
-import { syncBranches } from '../sync/branches.js';
-import { repoConfigured, syncMain, syncStatus } from '../sync/main.js';
+import { commitMessage, repoConfigured, syncMain, syncStatus } from '../sync/main.js';
 import type { DocsRepo } from '../sync/repo.js';
 
 const spaceParams = z.object({ id: z.string().uuid() });
@@ -52,8 +50,8 @@ export const syncRoutes: FastifyPluginAsync = async (app) => {
     return syncStatus(app.db, s, await projectRepo(app, s));
   });
 
-  // New commits of the default branch -> main, then main edits -> one commit to the branch,
-  // then branches without a feature -> new features. Runs in the background: answers with the status (syncing),
+  // New commits of the default branch -> main, then main edits -> one commit to the branch.
+  // Runs in the background: answers with the status (syncing),
   // the result or error comes in the status once it ends. A click while a sync runs doesn't start another.
   app.post('/spaces/:id/sync', async (request) => {
     const { id } = spaceParams.parse(request.params);
@@ -62,11 +60,7 @@ export const syncRoutes: FastifyPluginAsync = async (app) => {
     const { id: userId, name, email } = request.auth!.user;
     syncProjectInBackground(
       id,
-      async () => {
-        const result = await syncMain(app.db, id, repo, { id: userId, name, email }, { message: commitMessage(s.featureCommitMessage, s.name) });
-        const branches = await syncBranches(app.db, id, repo, { id: userId });
-        return { ...result, newFeatures: branches.created, failedBranches: branches.failed };
-      },
+      () => syncMain(app.db, id, repo, { id: userId, name, email }, { message: commitMessage(s.featureCommitMessage, s.name) }),
       (err) => app.log.error({ err, spaceId: id }, 'project sync failed'),
     );
     return syncStatus(app.db, s, repo);

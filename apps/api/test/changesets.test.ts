@@ -327,14 +327,25 @@ describe('features', () => {
     expect(res.json()).toMatchObject({
       error: 'merge_conflict',
       conflicts: [
-        { file: 'guide.md', reason: 'Changed in both main and the feature: text (1 place)' },
-        { file: 'gone.md', reason: 'Changed in the feature but deleted in main' },
+        { file: 'guide.md', reason: 'Changed in both main and the feature: text (1 place)', nodeId: doc.id, mainText: 'a\nmain\nc', featureText: 'a\nfeature\nc' },
+        { file: 'gone.md', reason: 'Changed in the feature but deleted in main', nodeId: gone.id },
       ],
     });
     // Nothing was applied, the feature stays open.
     expect(paths((await s.ownerApi.get(`${s.base}/tree`)).json())).toEqual(['guide']);
     expect((await s.ownerApi.get(`${s.base}/nodes/${doc.id}`)).json().versionId).toBe(inMain.json().versionId);
     expect((await s.ownerApi.get(url)).json().status).toBe('draft');
+  });
+
+  it('merges conflicting edits with the chosen resolutions', async () => {
+    const s = await setup();
+    const doc = await s.createMain({ parentId: null, kind: 'doc', name: 'Guide', body: 'a\nb\nc' });
+    const { url } = await s.newFeature();
+    await s.editorApi.patch(`${url}/nodes/${doc.id}`, { baseVersionId: doc.versionId, body: 'a\nfeature\nc' });
+    await s.ownerApi.patch(`${s.base}/nodes/${doc.id}`, { baseVersionId: doc.versionId, body: 'a\nmain\nc' });
+
+    expect((await s.ownerApi.post(`${url}/merge`, { resolutions: { [doc.id]: { text: 'a\nboth\nc' } } })).statusCode).toBe(200);
+    expect((await s.ownerApi.get(`${s.base}/nodes/${doc.id}`)).json().body).toBe('a\nboth\nc');
   });
 
   it('updates a feature from main', async () => {
@@ -379,7 +390,7 @@ describe('features', () => {
 
     const res = await s.editorApi.post(`${url}/rebase`);
     expect(res.statusCode).toBe(409);
-    expect(res.json().conflicts).toEqual([{ file: 'guide.md', reason: 'Changed in both main and the feature: text (1 place)' }]);
+    expect(res.json().conflicts).toMatchObject([{ file: 'guide.md', reason: 'Changed in both main and the feature: text (1 place)', nodeId: doc.id }]);
     const detail = (await s.editorApi.get(url)).json() as ChangesetDetailDto;
     expect(detail.mainChanges).toBe(2);
     expect((await s.editorApi.get(`${url}/nodes/${doc.id}`)).json().body).toBe('a\nfeature\nc');

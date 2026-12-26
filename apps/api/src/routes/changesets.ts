@@ -17,24 +17,20 @@ import { requireSpace } from '../auth/guards.js';
 import type { Db } from '../db/index.js';
 import { changeset, changesetChange, changesetEvent, type space, user } from '../db/schema.js';
 import { featureDiff } from '../docs/diff.js';
-import {
-  backgroundSyncDone,
-  commitMessage,
-  createFeatureBranch,
-  deleteFeatureBranch,
-  isSyncing,
-  renameFeatureBranch,
-  syncFeature,
-} from '../docs/feature-sync.js';
-import { cannotSync, projectRepo } from './sync.js';
-import { assertOpen, type ChangesetRow, deleteChangeset, featureState, loadChangeset, logEvent, snapshotMain, withPaths } from '../docs/feature.js';
+import { type ChangesetRow, deleteChangeset, featureState, loadChangeset, logEvent, snapshotMain, withPaths } from '../docs/feature.js';
 import { conflict, HttpError } from '../errors.js';
 import { MergeConflicts, mainChangesSince, mergeChangeset, rebaseChangeset } from '../docs/merge.js';
 import { projectSyncDone } from '../sync/background.js';
-import { currentRows, syncMain } from '../sync/main.js';
+import { projectRepo } from './sync.js';
+import { commitMessage, currentRows, syncMain } from '../sync/main.js';
 
 const spaceParams = z.object({ id: z.string().uuid() });
 const changesetParams = spaceParams.extend({ changesetId: z.string().uuid() });
+const mergeBody = z.object({
+  resolutions: z
+    .record(z.string().uuid(), z.union([z.object({ use: z.enum(['main', 'feature']) }), z.object({ text: z.string() })]))
+    .default({}),
+});
 
 type SpaceRow = typeof space.$inferSelect;
 type Author = { id: string; name: string; email: string };
@@ -58,37 +54,9 @@ const toDto = (r: { changeset: ChangesetRow; authorName: string | null; changeCo
   authorId: r.changeset.authorId,
   authorName: r.authorName,
   changeCount: r.changeCount,
-  gitBranch: r.changeset.gitBranch,
-  branchAhead: false,
-  syncing: isSyncing(r.changeset.id),
-  gitState: !r.changeset.gitBranch ? 'not_in_git' : !r.changeset.gitSyncedAt || r.changeset.updatedAt > r.changeset.gitSyncedAt ? 'changed' : 'synced',
   createdAt: r.changeset.createdAt.toISOString(),
   updatedAt: r.changeset.updatedAt.toISOString(),
 });
-
-type ListRow = Parameters<typeof toDto>[0];
-
-// For open features, compares the git branch head with the one the feature knows: a commit added to the branch outside Specforge
-// makes the feature "changed". If git is unavailable, state comes only from the DB and the list still works.
-async function withBranchAhead(app: FastifyInstance, s: SpaceRow, rows: ListRow[]): Promise<ChangesetDto[]> {
-  const dtos = rows.map(toDto);
-  const open = rows.filter((r) => r.changeset.status !== 'done' && r.changeset.gitBranch && r.changeset.headGitSha);
-  if (!open.length) return dtos;
-  const ahead = new Set<string>();
-  try {
-    const repo = await projectRepo(app, s);
-    if (!repo) return dtos;
-    await Promise.all(
-      open.map(async (r) => {
-        const head = await repo.branchHead(r.changeset.gitBranch!).catch(() => null);
-        if (head && head !== r.changeset.headGitSha) ahead.add(r.changeset.id);
-      }),
-    );
-  } catch (err) {
-    if (!(err instanceof HttpError)) throw err;
-  }
-  return dtos.map((d) => (ahead.has(d.id) ? { ...d, gitState: 'changed', branchAhead: true } : d));
-}
 
 async function loadDto(db: Db, spaceId: string, changesetId: string) {
   await loadChangeset(db, spaceId, changesetId);
@@ -102,24 +70,17 @@ async function requireFeature(request: FastifyRequest, spaceId: string, changese
   return loadChangeset(request.server.db, spaceId, changesetId);
 }
 
-// Done: main goes to the project branch, the feature branch is deleted (if configured). A git error is returned in the response,
-// not thrown: the merge into main is already done by then. Used by both the Done button and MCP.
-// null: the project has no repo and the feature has no branch; edits will reach git via project sync.
+// Done: main goes to the project branch. A git error is returned in the response, not thrown:
+// the merge into main is already done by then. Used by both the Done button and MCP.
+// null: the project has no repo; edits will reach git via project sync.
 export async function finishInGit(app: FastifyInstance, s: SpaceRow, merged: ChangesetRow, author: Author): Promise<FeatureGitDoneDto | null> {
-  const done: FeatureGitDoneDto = { sync: null, deletedBranch: null, error: null };
-  // A background sync may have just created or moved the branch: take the feature as it is after it.
-  await backgroundSyncDone(merged.id);
+  const done: FeatureGitDoneDto = { sync: null, error: null };
   // A running project Sync pushes main too: let it end first, so both don't commit to the branch at once.
   await projectSyncDone(s.id);
-  const cs = await loadChangeset(app.db, s.id, merged.id);
   try {
     const repo = await projectRepo(app, s);
-    if (!repo) {
-      if (!cs.gitBranch) return null;
-      cannotSync(s);
-    }
-    done.sync = await syncMain(app.db, s.id, repo, author, { message: commitMessage(s.featureDoneCommitMessage, cs.title) });
-    if (s.deleteBranchOnDone) done.deletedBranch = await deleteFeatureBranch(app.db, cs, repo);
+    if (!repo) return null;
+    done.sync = await syncMain(app.db, s.id, repo, author, { message: commitMessage(s.featureDoneCommitMessage, merged.title) });
   } catch (err) {
     if (!(err instanceof HttpError)) throw err;
     done.error = err.message;
@@ -130,15 +91,15 @@ export async function finishInGit(app: FastifyInstance, s: SpaceRow, merged: Cha
 export const changesetRoutes: FastifyPluginAsync = async (app) => {
   app.get('/spaces/:id/changesets', async (request) => {
     const { id } = spaceParams.parse(request.params);
-    const s = await requireSpace(request, id);
+    await requireSpace(request, id);
     const rows = await listQuery(app.db).where(eq(changeset.spaceId, id)).orderBy(desc(changeset.updatedAt));
-    return withBranchAhead(app, s, rows);
+    return rows.map(toDto);
   });
 
   // A new feature starts from the current main state: its snapshot becomes the draft base.
   app.post('/spaces/:id/changesets', async (request, reply) => {
     const { id } = spaceParams.parse(request.params);
-    const s = await requireSpace(request, id);
+    await requireSpace(request, id);
     const { title } = createChangesetBody.parse(request.body);
     const authorId = request.auth!.user.id;
     const changesetId = await app.db.transaction(async (tx) => {
@@ -150,22 +111,12 @@ export const changesetRoutes: FastifyPluginAsync = async (app) => {
       await logEvent(tx, { changesetId: created!.id, kind: 'created', actorId: authorId });
       return created!.id;
     });
-    // The git branch is created right away (if configured); if git is unavailable, the feature stays without a branch,
-    // the first export will create it.
-    if (s.createBranchOnCreate) {
-      try {
-        const repo = await projectRepo(app, s);
-        if (repo) await createFeatureBranch(app.db, await loadChangeset(app.db, id, changesetId), repo);
-      } catch (err) {
-        if (!(err instanceof HttpError)) throw err;
-      }
-    }
     return reply.status(201).send(await loadDto(app.db, id, changesetId));
   });
 
   app.get('/spaces/:id/changesets/:changesetId', async (request): Promise<ChangesetDetailDto> => {
     const { id, changesetId } = changesetParams.parse(request.params);
-    const s = await requireSpace(request, id);
+    await requireSpace(request, id);
     const cs = await loadChangeset(app.db, id, changesetId);
     const { base, changes, tree } = await featureState(app.db, cs);
     const now = new Map(tree.map((n) => [n.id, n]));
@@ -179,8 +130,7 @@ export const changesetRoutes: FastifyPluginAsync = async (app) => {
       .sort((a, b) => a.path.localeCompare(b.path));
     const mainChanges = mainChangesSince(base, await currentRows(app.db, id));
     const [row] = await listQuery(app.db).where(eq(changeset.id, changesetId));
-    const [dto] = await withBranchAhead(app, s, [row!]);
-    return { ...dto!, changes: list, mainChanges };
+    return { ...toDto(row!), changes: list, mainChanges };
   });
 
   app.get('/spaces/:id/changesets/:changesetId/diff', async (request): Promise<FileDiffDto[]> => {
@@ -190,18 +140,6 @@ export const changesetRoutes: FastifyPluginAsync = async (app) => {
   });
 
   // Feature history, newest events first.
-  // Export the draft to the feature branch: writes to the project's git, so only for an open feature.
-  app.post('/spaces/:id/changesets/:changesetId/sync', async (request) => {
-    const { id, changesetId } = changesetParams.parse(request.params);
-    const s = await requireSpace(request, id);
-    await backgroundSyncDone(changesetId);
-    const cs = await loadChangeset(app.db, id, changesetId);
-    assertOpen(cs);
-    const repo = (await projectRepo(app, s)) ?? cannotSync(s);
-    const { id: authorId, name, email } = request.auth!.user;
-    return syncFeature(app.db, cs, repo, { id: authorId, name, email });
-  });
-
   app.get('/spaces/:id/changesets/:changesetId/history', async (request): Promise<FeatureEventDto[]> => {
     const { id, changesetId } = changesetParams.parse(request.params);
     await requireFeature(request, id, changesetId);
@@ -231,8 +169,6 @@ export const changesetRoutes: FastifyPluginAsync = async (app) => {
   app.patch('/spaces/:id/changesets/:changesetId', async (request) => {
     const { id, changesetId } = changesetParams.parse(request.params);
     const body = updateChangesetBody.parse(request.body);
-    // Renaming moves the branch: wait for a background sync first, it may be creating or moving that branch.
-    if (body.title) await backgroundSyncDone(changesetId);
     const cs = await requireFeature(request, id, changesetId);
     if (cs.status === 'done') throw conflict('done', 'A done feature can’t be changed');
     // Status changes only in order Draft -> In progress; Done is set by merging into main.
@@ -250,20 +186,13 @@ export const changesetRoutes: FastifyPluginAsync = async (app) => {
       if (!owner) throw new HttpError(400, 'invalid_owner', 'The owner must be an active user');
       ownerName = owner.name;
     }
-    if (body.title && body.title !== cs.title && cs.gitBranch) {
-      // The branch is renamed before the name changes: if git is unavailable, the feature doesn't change.
-      const repo = await projectRepo(app, await requireSpace(request, id));
-      if (repo) await renameFeatureBranch(app.db, cs, body.title, repo);
-    }
     if (Object.values(body).some((v) => v !== undefined)) {
       const actorId = request.auth!.user.id;
       await app.db.transaction(async (tx) => {
         const now = new Date();
-        // The name isn't part of the branch files: renaming doesn't make a synced feature "changed".
-        const stillSynced = cs.gitBranch && cs.gitSyncedAt && cs.updatedAt <= cs.gitSyncedAt && Object.keys(body).every((k) => k === 'title');
         await tx
           .update(changeset)
-          .set({ ...body, updatedAt: now, ...(stillSynced ? { gitSyncedAt: now } : {}) })
+          .set({ ...body, updatedAt: now })
           .where(eq(changeset.id, changesetId));
         // Only what actually changed goes into history.
         const log = (kind: FeatureEventKind, data?: { from?: string | null; to?: string | null }) =>
@@ -279,12 +208,13 @@ export const changesetRoutes: FastifyPluginAsync = async (app) => {
     return loadDto(app.db, id, changesetId);
   });
 
-  // Update from main. On conflict the feature doesn't change.
+  // Update from main. On conflict the feature doesn't change; the body may resolve conflicts of some documents.
   app.post('/spaces/:id/changesets/:changesetId/rebase', async (request, reply) => {
     const { id, changesetId } = changesetParams.parse(request.params);
     await requireSpace(request, id);
+    const { resolutions } = mergeBody.parse(request.body ?? {});
     try {
-      await rebaseChangeset(app.db, id, changesetId, request.auth!.user.id);
+      await rebaseChangeset(app.db, id, changesetId, request.auth!.user.id, resolutions);
     } catch (err) {
       if (!(err instanceof MergeConflicts)) throw err;
       return reply.status(409).send({ error: 'merge_conflict', message: err.message, conflicts: err.conflicts });
@@ -292,13 +222,13 @@ export const changesetRoutes: FastifyPluginAsync = async (app) => {
     return loadDto(app.db, id, changesetId);
   });
 
-  // Done is a merge into main: any user. If the project has a repo, main is exported right away
-  // to the project branch, and the feature branch is deleted (if configured).
+  // Done is a merge into main: any user. If the project has a repo, main is exported right away to the project branch.
   app.post('/spaces/:id/changesets/:changesetId/merge', async (request, reply) => {
     const { id, changesetId } = changesetParams.parse(request.params);
     const s = await requireSpace(request, id);
+    const { resolutions } = mergeBody.parse(request.body ?? {});
     try {
-      await mergeChangeset(app.db, id, changesetId, request.auth!.user.id);
+      await mergeChangeset(app.db, id, changesetId, request.auth!.user.id, resolutions);
     } catch (err) {
       if (!(err instanceof MergeConflicts)) throw err;
       return reply.status(409).send({ error: 'merge_conflict', message: err.message, conflicts: err.conflicts });
@@ -309,33 +239,10 @@ export const changesetRoutes: FastifyPluginAsync = async (app) => {
     return { ...(await loadDto(app.db, id, changesetId)), git } satisfies MergeResultDto;
   });
 
-  // Delete the feature's git branch. Draft and main don't change; the next feature export recreates the branch.
-  app.delete('/spaces/:id/changesets/:changesetId/branch', async (request) => {
-    const { id, changesetId } = changesetParams.parse(request.params);
-    const s = await requireSpace(request, id);
-    await backgroundSyncDone(changesetId);
-    const cs = await loadChangeset(app.db, id, changesetId);
-    if (!cs.gitBranch) throw conflict('no_branch', 'This feature has no git branch');
-    const repo = (await projectRepo(app, s)) ?? cannotSync(s);
-    await deleteFeatureBranch(app.db, cs, repo);
-    return loadDto(app.db, id, changesetId);
-  });
-
-  // The feature's git branch is deleted with it (if configured). A git failure doesn't stop deleting the feature.
   app.delete('/spaces/:id/changesets/:changesetId', async (request, reply) => {
     const { id, changesetId } = changesetParams.parse(request.params);
-    const s = await requireSpace(request, id);
-    await backgroundSyncDone(changesetId);
-    const cs = await loadChangeset(app.db, id, changesetId);
+    await requireSpace(request, id);
     await deleteChangeset(app.db, id, changesetId);
-    if (cs.gitBranch && s.deleteBranchOnDelete) {
-      try {
-        const repo = await projectRepo(app, s);
-        if (repo) await repo.deleteBranch(cs.gitBranch);
-      } catch (err) {
-        if (!(err instanceof HttpError)) throw err;
-      }
-    }
     return reply.status(204).send();
   });
 };

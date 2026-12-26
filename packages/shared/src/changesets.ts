@@ -37,14 +37,6 @@ export type ChangesetDto = {
   authorId: string | null;
   authorName: string | null;
   changeCount: number;
-  // Branch in the docs repository; appears when handed off to development.
-  gitBranch: string | null;
-  // Branch not created; draft has edits the branch lacks; branch matches the draft.
-  gitState: 'not_in_git' | 'changed' | 'synced';
-  // Branch has a commit the draft lacks (added in git bypassing Specforge): Sync will overwrite it.
-  branchAhead: boolean;
-  // Auto sync of the latest edits is pushing them to git in the background right now.
-  syncing: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -76,7 +68,18 @@ export type FileDiffDto = {
 };
 
 // Why a node didn't merge: changed in both main and the feature, or the tree doesn't add up after merging.
-export type MergeConflictDto = { file: string; reason: string };
+// nodeId is set when the conflict can be resolved by choosing a side; the texts (both sides changed the document) also allow custom text.
+export type MergeConflictDto = {
+  file: string;
+  reason: string;
+  nodeId: string | null;
+  mainText: string | null;
+  featureText: string | null;
+};
+
+// How to resolve a conflict of one document: keep the main version, keep the feature version, or take custom text.
+export type ConflictResolution = { use: 'main' | 'feature' } | { text: string };
+export type MergeBody = { resolutions?: Record<string, ConflictResolution> };
 
 // Feature history: what was done in it and by whom.
 export const FEATURE_EVENT_KINDS = [

@@ -9,10 +9,10 @@ import { GitTokenField, gitTokenKey, useGitToken } from '../components/GitTokenC
 import { ProjectTemplates } from '../components/ProjectTemplates';
 import { featuresKey, SYNC_POLL_MS, useSpace } from '../space';
 
-const TABS = ['info', 'git', 'templates'] as const;
-const TAB_LABELS = { info: 'Info', git: 'Git settings', templates: 'Templates' } as const;
+const TABS = ['info', 'templates'] as const;
+const TAB_LABELS = { info: 'Info', templates: 'Templates' } as const;
 
-// Project settings: tabs Info (name, repository, integration and token), Git settings (pushing features to git) and Templates.
+// Project settings: tabs Info (name, repository, integration, token and commit messages) and Templates.
 export function ProjectEditPage() {
   const { id } = useParams<{ id: string }>();
   const space = useSpace(id!);
@@ -46,9 +46,7 @@ export function ProjectEditPage() {
         ))}
       </nav>
 
-      {tab === 'git' ? (
-        <FeatureGitSettings space={s} />
-      ) : tab === 'templates' ? (
+      {tab === 'templates' ? (
         <ProjectTemplates spaceId={s.slug} />
       ) : (
         <ProjectForm space={s} onDone={back} />
@@ -71,6 +69,8 @@ function ProjectForm({ space, onDone }: { space: SpaceDto; onDone: () => void })
   // Same host and address: the current token stays.
   const hostChanged = provider !== space.gitProvider || (isHostedProvider(provider) && hostUrl !== space.gitHostUrl);
   const [defaultBranch, setDefaultBranch] = useState(space.defaultBranch);
+  const [commitMessage, setCommitMessage] = useState(space.featureCommitMessage);
+  const [doneCommitMessage, setDoneCommitMessage] = useState(space.featureDoneCommitMessage);
 
   const save = useMutation({
     // Project settings first: the token is then checked against the new host.
@@ -80,6 +80,8 @@ function ProjectForm({ space, onDone }: { space: SpaceDto; onDone: () => void })
         gitUrl: gitUrl || null,
         ...integrationBody(integration, isAdmin),
         defaultBranch,
+        featureCommitMessage: commitMessage,
+        featureDoneCommitMessage: doneCommitMessage,
       });
       queryClient.setQueryData(['space', space.slug], updated);
       if (isHostedProvider(provider) && token.trim()) await api.put(`/spaces/${space.slug}/git-token`, { token });
@@ -130,6 +132,24 @@ function ProjectForm({ space, onDone }: { space: SpaceDto; onDone: () => void })
           Default branch
           <input value={defaultBranch} onChange={(e) => setDefaultBranch(e.target.value)} required />
         </label>
+        {provider !== 'none' && (
+          <>
+            <label>
+              Sync commit message
+              <input value={commitMessage} onChange={(e) => setCommitMessage(e.target.value)} required />
+              <span className="hint">
+                The commit to <code>{defaultBranch}</code> made by project Sync. <code>$name</code> is replaced with the project name.
+              </span>
+            </label>
+            <label>
+              Feature done commit message
+              <input value={doneCommitMessage} onChange={(e) => setDoneCommitMessage(e.target.value)} required />
+              <span className="hint">
+                The commit to <code>{defaultBranch}</code> when a feature is done. <code>$name</code> is replaced with the feature name.
+              </span>
+            </label>
+          </>
+        )}
         {save.error && <p className="error">{save.error.message}</p>}
         <div className="actions">
           <button disabled={save.isPending}>Save</button>
@@ -139,71 +159,6 @@ function ProjectForm({ space, onDone }: { space: SpaceDto; onDone: () => void })
         </div>
       </form>
     </div>
-  );
-}
-
-// How features go to git: branches, commit messages and pushing right after a change. Saved separately from the project form.
-function FeatureGitSettings({ space }: { space: SpaceDto }) {
-  if (space.gitProvider === 'none') return <p className="muted">This project has no git integration: its docs live only in Specforge.</p>;
-  return <FeatureGitForm space={space} />;
-}
-
-function FeatureGitForm({ space }: { space: SpaceDto }) {
-  const queryClient = useQueryClient();
-  const saved = {
-    createBranchOnCreate: space.createBranchOnCreate,
-    autoSyncFeatures: space.autoSyncFeatures,
-    deleteBranchOnDone: space.deleteBranchOnDone,
-    deleteBranchOnDelete: space.deleteBranchOnDelete,
-    featureCommitMessage: space.featureCommitMessage,
-    featureDoneCommitMessage: space.featureDoneCommitMessage,
-  };
-  const [form, setForm] = useState(saved);
-  const set = <K extends keyof typeof saved>(key: K, value: (typeof saved)[K]) => setForm((f) => ({ ...f, [key]: value }));
-  const dirty = (Object.keys(saved) as (keyof typeof saved)[]).some((k) => form[k] !== saved[k]);
-  const save = useMutation({
-    mutationFn: () => api.patch<SpaceDto>(`/spaces/${space.slug}`, form),
-    onSuccess: (updated) => {
-      queryClient.setQueryData(['space', space.slug], updated);
-      queryClient.invalidateQueries({ queryKey: ['spaces'] });
-    },
-  });
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    save.mutate();
-  };
-  const checkbox = (key: 'createBranchOnCreate' | 'autoSyncFeatures' | 'deleteBranchOnDone' | 'deleteBranchOnDelete', label: string) => (
-    <label className="inline">
-      <input type="checkbox" checked={form[key]} onChange={(e) => set(key, e.target.checked)} /> {label}
-    </label>
-  );
-  return (
-    <form className="stack" onSubmit={submit}>
-      {checkbox('createBranchOnCreate', 'Create branch on create feature')}
-      {checkbox('autoSyncFeatures', 'Auto sync with git feature on save changes')}
-      {checkbox('deleteBranchOnDone', 'Delete branch on done feature')}
-      {checkbox('deleteBranchOnDelete', 'Delete branch on delete feature')}
-      <label>
-        Feature sync commit message
-        <input value={form.featureCommitMessage} onChange={(e) => set('featureCommitMessage', e.target.value)} required />
-        <span className="hint">
-          Commits of feature changes to its branch and of project Sync to <code>{space.defaultBranch}</code>. <code>$name</code> is
-          replaced with the feature name, or with the project name for project Sync.
-        </span>
-      </label>
-      <label>
-        Feature done commit message
-        <input value={form.featureDoneCommitMessage} onChange={(e) => set('featureDoneCommitMessage', e.target.value)} required />
-        <span className="hint">
-          The commit to <code>{space.defaultBranch}</code> when a feature is done. <code>$name</code> is replaced with the feature name.
-        </span>
-      </label>
-      {save.error && <p className="error">{save.error.message}</p>}
-      {save.isSuccess && !dirty && <p className="muted">Saved.</p>}
-      <div className="actions">
-        <button disabled={save.isPending || !dirty || !form.featureCommitMessage.trim() || !form.featureDoneCommitMessage.trim()}>Save</button>
-      </div>
-    </form>
   );
 }
 
@@ -227,7 +182,7 @@ export function useProjectSync(slug: string | undefined) {
   const syncing = sync.isPending || Boolean(status.data?.syncing);
   const wasSyncing = useRef(false);
   useEffect(() => {
-    // Import changes main's tree and documents, and branches without a feature become new features.
+    // Import changes main's tree and documents.
     if (wasSyncing.current && !syncing) {
       queryClient.invalidateQueries({ queryKey: ['space', slug, 'main'] });
       queryClient.invalidateQueries({ queryKey: featuresKey(slug!) });
@@ -265,8 +220,6 @@ export function SyncResult({ result }: { result: SyncResultDto }) {
         </>
       )}
       {result.imported.length + result.deleted.length + result.pushed === 0 && 'Main already matches git.'}
-      {result.newFeatures.length > 0 && ` New features from branches: ${result.newFeatures.join(', ')}.`}
-      {result.failedBranches.length > 0 && ` Couldn’t import: ${result.failedBranches.join('; ')}.`}
       {result.conflicts.length > 0 && ` Changed in both places, kept and pushed the main version of: ${result.conflicts.join(', ')}.`}
       {result.skipped.length > 0 && ` Skipped (path taken): ${result.skipped.join(', ')}.`}
     </p>

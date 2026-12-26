@@ -22,10 +22,6 @@ const toSpaceDto = (s: SpaceRow): SpaceDto => ({
   localRepoPath: s.localRepoPath,
   gitUrl: s.gitUrl,
   defaultBranch: s.defaultBranch,
-  createBranchOnCreate: s.createBranchOnCreate,
-  autoSyncFeatures: s.autoSyncFeatures,
-  deleteBranchOnDone: s.deleteBranchOnDone,
-  deleteBranchOnDelete: s.deleteBranchOnDelete,
   featureCommitMessage: s.featureCommitMessage,
   featureDoneCommitMessage: s.featureDoneCommitMessage,
 });

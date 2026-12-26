@@ -6,6 +6,8 @@
 - Table in editor
 - Improve UI
 - Moving or renaming a document fixes links to it
+- Full-text search in documents (project UI and MCP `search_files`)
+- Removed git sync of feature branches: only `main` is synced with git. Feature branches and the branch settings are gone; the commit message settings moved to the project Info tab. Migration drops the branch columns
 
 ## [0.3.0] - 2026-12-09
 

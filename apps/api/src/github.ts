@@ -136,23 +136,23 @@ export function githubRepo(apiUrl: string, token: string, fullName: string): Doc
     return commitOnto(input, rest, commit.sha);
   }
 
-  // head: branch head (null: no branch); base: the commit the new one is built on, head or the start of a new branch.
-  async function commitOnto(input: CommitInput, actions: CommitAction[], head: string | null, base: string | null = head): Promise<Commit> {
+  // head: branch head (null: no branch); the new commit is built on it.
+  async function commitOnto(input: CommitInput, actions: CommitAction[], head: string | null): Promise<Commit> {
     let baseTree: string | undefined;
-    if (base) {
-      const c = await get(`/git/commits/${base}`);
-      if (c.status !== 200) fail(c, `read commit ${base}`);
+    if (head) {
+      const c = await get(`/git/commits/${head}`);
+      if (c.status !== 200) fail(c, `read commit ${head}`);
       baseTree = c.json<{ tree: { sha: string } }>().tree.sha;
     }
     const entries = treeEntries(actions).filter((e) => baseTree || e.sha !== null);
     const t = await post('/git/trees', { ...(baseTree ? { base_tree: baseTree } : {}), tree: entries });
-    if (t.status === 409 && !base) return bootstrap({ ...input, actions });
+    if (t.status === 409 && !head) return bootstrap({ ...input, actions });
     if (t.status !== 201) fail(t, 'build the commit tree');
 
     const c = await post('/git/commits', {
       message: input.message,
       tree: t.json<{ sha: string }>().sha,
-      parents: base ? [base] : [],
+      parents: head ? [head] : [],
       author: { name: input.authorName, email: input.authorEmail },
     });
     if (c.status !== 201) fail(c, 'create the commit');
@@ -168,17 +168,6 @@ export function githubRepo(apiUrl: string, token: string, fullName: string): Doc
 
   return {
     branchHead,
-
-    async listBranches() {
-      const names: string[] = [];
-      for (let page = 1; ; page++) {
-        const r = await get(`/branches?per_page=100&page=${page}`);
-        if (r.status !== 200) fail(r, 'list branches');
-        const batch = r.json<{ name: string }[]>();
-        names.push(...batch.map((b) => b.name));
-        if (batch.length < 100) return names;
-      }
-    },
 
     async listFiles(ref) {
       return [...(await tree(ref)).keys()];
@@ -205,21 +194,7 @@ export function githubRepo(apiUrl: string, token: string, fullName: string): Doc
 
     async commit(input) {
       const head = await branchHead(input.branch);
-      return commitOnto(input, input.actions, head, head ?? input.startFrom ?? null);
-    },
-
-    async createBranch(branch, from) {
-      if (await branchHead(branch)) return;
-      const r = await post('/git/refs', { ref: `refs/heads/${branch}`, sha: from });
-      // 422: the branch was already created.
-      if (r.status !== 201 && r.status !== 422) fail(r, `create branch ${branch}`);
-    },
-
-    async deleteBranch(branch) {
-      if (!(await branchHead(branch))) return;
-      const r = await call(apiUrl, token, 'DELETE', `${repo}/git/refs/heads/${encodePath(branch)}`);
-      // 422: the branch was already deleted.
-      if (r.status !== 204 && r.status !== 422) fail(r, `delete branch ${branch}`);
+      return commitOnto(input, input.actions, head);
     },
   };
 }

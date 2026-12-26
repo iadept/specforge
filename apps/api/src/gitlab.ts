@@ -81,17 +81,6 @@ export function gitlabRepo(baseUrl: string, token: string, projectId: number): D
   return {
     branchHead,
 
-    async listBranches() {
-      const names: string[] = [];
-      for (let page = 1; page; ) {
-        const r = await get<{ name: string }[]>(`/branches?per_page=100&page=${page}`);
-        if (r.status !== 200) fail(r, 'list branches');
-        names.push(...r.body!.map((b) => b.name));
-        page = Number(r.headers.get('x-next-page')) || 0;
-      }
-      return names;
-    },
-
     async listFiles(ref) {
       const files: string[] = [];
       for (let page = 1; page; ) {
@@ -120,7 +109,6 @@ export function gitlabRepo(baseUrl: string, token: string, projectId: number): D
     async commit(input: CommitInput) {
       const r = await call<{ id: string; web_url?: string }>(baseUrl, token, 'POST', `${repo}/commits`, {
         branch: input.branch,
-        ...(input.startFrom ? { start_sha: input.startFrom } : {}),
         commit_message: input.message,
         actions: input.actions,
         author_name: input.authorName,
@@ -128,20 +116,6 @@ export function gitlabRepo(baseUrl: string, token: string, projectId: number): D
       });
       if (r.status !== 201 && r.status !== 200) fail(r, `push to ${input.branch}`);
       return { id: r.body!.id, url: r.body!.web_url ?? null };
-    },
-
-    async createBranch(branch, from) {
-      if (await branchHead(branch)) return;
-      const r = await call(baseUrl, token, 'POST', `${repo}/branches?branch=${encodeURIComponent(branch)}&ref=${encodeURIComponent(from)}`);
-      // 400: the branch was already created.
-      if (r.status !== 201 && r.status !== 400) fail(r, `create branch ${branch}`);
-    },
-
-    async deleteBranch(branch) {
-      if (!(await branchHead(branch))) return;
-      const r = await call(baseUrl, token, 'DELETE', `${repo}/branches/${encodeURIComponent(branch)}`);
-      // 404: the branch was already deleted.
-      if (r.status !== 204 && r.status !== 404) fail(r, `delete branch ${branch}`);
     },
   };
 }

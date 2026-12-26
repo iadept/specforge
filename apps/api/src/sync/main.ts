@@ -84,6 +84,9 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
 }
 
 // Whether the project settings specify a repo for the selected hosting. Never for a project without git.
+// Commit message from project settings: $name is the feature or project name.
+export const commitMessage = (template: string, name: string) => template.replaceAll('$name', () => name);
+
 export const repoConfigured = (s: SpaceRow) =>
   s.gitProvider === 'gitlab'
     ? Boolean(s.gitlabProjectId)
@@ -136,7 +139,7 @@ export async function syncMain(db: Db, spaceId: string, repo: DocsRepo, author: 
     const syncedTree = withPaths(synced ? await snapshotRows(tx, synced.id) : []);
     const head = await repo.branchHead(branch);
 
-    const result: SyncResultDto = { commitSha: head, commitUrl: null, pushed: 0, imported: [], deleted: [], conflicts: [], skipped: [], newFeatures: [], failedBranches: [] };
+    const result: SyncResultDto = { commitSha: head, commitUrl: null, pushed: 0, imported: [], deleted: [], conflicts: [], skipped: [] };
 
     // What changed in git: since the last sync, or the whole branch tree if there was none.
     const remotePaths = new Set(head ? (await repo.listFiles(head)).filter((f) => managedFile(f)) : []);

@@ -71,6 +71,13 @@
       "when": 1796850009547,
       "tag": "0009_wise_millenium_guard",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797102886711,
+      "tag": "0010_careful_nemesis",
+      "breakpoints": true
     }
   ]
 }

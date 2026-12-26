@@ -1,9 +1,9 @@
-import { type DocDto, type NodeKind, SLUG_PATTERN, slugify, type TreeNodeDto } from '@specforge/shared';
+import { type DocDto, type NodeKind, SEARCH_MARK_END, SEARCH_MARK_START, SLUG_PATTERN, slugify, type TreeNodeDto } from '@specforge/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type CSSProperties, type DragEvent, type FormEvent, useEffect, useRef, useState } from 'react';
 import { NavLink, useNavigate, useParams } from 'react-router';
 import { api } from '../api';
-import { apiBase, type DocRef, docKey, docUrl, invalidateDocs, invalidateTree, useFeature, useTree } from '../space';
+import { apiBase, type DocRef, docKey, docUrl, invalidateDocs, invalidateTree, useFeature, useSearch, useTree } from '../space';
 import { ChangeMark } from './Badges';
 import { ChevronIcon, DocIcon, DocPlusIcon, FolderIcon, FolderOpenIcon, FolderPlusIcon } from './Icons';
 
@@ -243,8 +243,43 @@ export function DocTree({ docRef, canEdit }: { docRef: DocRef; canEdit: boolean 
       {tree.data?.length === 0 && <p className="muted">No documents yet.</p>}
       {q && tree.data && !shown.size && <p className="muted">Nothing found.</p>}
       {renderLevel(null)}
+      {q && <SearchResults docRef={docRef} query={q} />}
     </section>
   );
+}
+
+const SEARCH_DEBOUNCE_MS = 250;
+
+// Matches in document text, below the tree (which filters by path): a snippet with matched words highlighted.
+function SearchResults({ docRef, query }: { docRef: DocRef; query: string }) {
+  const [debounced, setDebounced] = useState(query);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(query), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [query]);
+  const search = useSearch(docRef, debounced);
+
+  if (search.error) return <p className="error">{search.error.message}</p>;
+  if (!search.data) return search.isPending && debounced ? <p className="muted">Searching…</p> : null;
+  if (!search.data.length) return <p className="muted">No matches in text.</p>;
+  return (
+    <ul className="search-results" aria-label="Matches in text">
+      {search.data.map((hit) => (
+        <li key={hit.id}>
+          <NavLink to={docUrl(docRef, hit.id)} className="search-hit">
+            <span className="search-hit-path">{hit.path}</span>
+            {hit.snippet && <span className="search-hit-snippet">{highlight(hit.snippet)}</span>}
+          </NavLink>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// The server wraps matches in SEARCH_MARK_START / SEARCH_MARK_END; odd parts of the split are the matches.
+function highlight(snippet: string) {
+  const parts = snippet.split(new RegExp(`[${SEARCH_MARK_START}${SEARCH_MARK_END}]`));
+  return parts.map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part));
 }
 
 function AddButtons({ onAdd }: { onAdd: (kind: NodeKind) => void }) {

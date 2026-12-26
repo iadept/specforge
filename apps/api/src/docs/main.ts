@@ -1,7 +1,7 @@
 import { type TreeNodeDto, trimBody } from '@specforge/shared';
 import { and, eq, isNull, like, ne, or, sql } from 'drizzle-orm';
 import { type Db, isUniqueViolation } from '../db/index.js';
-import { node, nodeCurrent, nodeVersion } from '../db/schema.js';
+import { blob, node, nodeCurrent, nodeVersion } from '../db/schema.js';
 import { HttpError, conflict, notFound } from '../errors.js';
 import {
   assertMoveTarget,
@@ -9,6 +9,9 @@ import {
   type DocScope,
   pickSlug,
   putBlob,
+  SEARCH_LIMIT,
+  searchQuery,
+  searchSnippet,
   slugTakenError,
   type Tx,
   versionBody,
@@ -158,6 +161,27 @@ export function mainScope(db: Db, spaceId: string): DocScope {
         const current = await loadNode(tx, spaceId, nodeId, true);
         await tx.delete(nodeCurrent).where(or(eq(nodeCurrent.nodeId, nodeId), descendantsOf(spaceId, current.path)));
       }),
+
+    // Uses node_current.search (GIN index), kept up to date on every save and sync.
+    search: async (text) => {
+      const query = searchQuery(text);
+      if (!query) return [];
+      return db
+        .select({
+          id: nodeCurrent.nodeId,
+          kind: node.kind,
+          slug: nodeVersion.slug,
+          path: nodeCurrent.path,
+          snippet: searchSnippet(blob.body, query),
+        })
+        .from(nodeCurrent)
+        .innerJoin(nodeVersion, eq(nodeVersion.id, nodeCurrent.nodeVersionId))
+        .innerJoin(node, eq(node.id, nodeCurrent.nodeId))
+        .leftJoin(blob, eq(blob.sha256, nodeVersion.blobSha))
+        .where(and(eq(nodeCurrent.spaceId, spaceId), sql`${nodeCurrent.search} @@ ${query}`))
+        .orderBy(sql`ts_rank(${nodeCurrent.search}, ${query}) desc`, nodeCurrent.path)
+        .limit(SEARCH_LIMIT);
+    },
 
     // Versions created in feature drafts don't appear in main's history.
     history: isNull(nodeVersion.changesetId),

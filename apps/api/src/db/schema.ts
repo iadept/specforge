@@ -121,14 +121,7 @@ export const space = pgTable('space', {
   localRepoPath: text('local_repo_path'),
   gitUrl: text('git_url'),
   defaultBranch: text('default_branch').notNull().default('main'),
-  // A new feature gets a git branch right away; otherwise the first push creates it.
-  createBranchOnCreate: boolean('create_branch_on_create').notNull().default(true),
-  // Feature draft edits are pushed to its git branch right away.
-  autoSyncFeatures: boolean('auto_sync_features').notNull().default(true),
-  // The feature branch is deleted in git after Done and when the feature is deleted.
-  deleteBranchOnDone: boolean('delete_branch_on_done').notNull().default(true),
-  deleteBranchOnDelete: boolean('delete_branch_on_delete').notNull().default(true),
-  // Sync commit message: a feature to its branch ($name is the feature name) and a project Sync of main ($name is the project name).
+  // Commit message of a project Sync of main; $name is the project name.
   featureCommitMessage: text('feature_commit_message').notNull().default('Sync: $name'),
   // Commit message for main to the project branch on Done; $name is the feature name.
   featureDoneCommitMessage: text('feature_done_commit_message').notNull().default('Done: $name'),
@@ -292,10 +285,6 @@ export const changeset = pgTable(
     status: changesetStatus('status').notNull().default('draft'),
     baseSnapshotId: uuid('base_snapshot_id').references(() => snapshot.id),
     codeRepoUrl: text('code_repo_url'),
-    gitBranch: text('git_branch'),
-    headGitSha: text('head_git_sha'),
-    // When the draft was last pushed to the feature branch; an edit after that means "has changes".
-    gitSyncedAt: timestamp('git_synced_at', { withTimezone: true }),
     ticketUrl: text('ticket_url'),
     authorId: uuid('author_id').references(() => user.id),
     createdAt: createdAt(),

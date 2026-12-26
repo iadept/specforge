@@ -60,8 +60,7 @@ beforeAll(async () => {
       const rest = p.slice(base.length);
       let m: RegExpMatchArray | null;
 
-      // Branch list: the fake has just one.
-      if (req.method === 'GET' && rest.startsWith('/branches')) return json(head ? [{ name: 'main' }] : []);
+      // Branch head: the fake has just one branch.
       if (req.method === 'GET' && rest === '/git/ref/heads/main') {
         if (!commits.size) return json({ message: 'Git Repository is empty.' }, 409);
         return head ? json({ object: { sha: head } }) : json({ message: 'Not Found' }, 404);

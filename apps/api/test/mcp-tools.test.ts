@@ -70,6 +70,24 @@ describe('MCP file tools', () => {
   });
 });
 
+describe('MCP search_files', () => {
+  it('searches main and a feature draft', async () => {
+    await createUser(ctx.db, { email: 'ann@example.com' });
+    const ann = client(ctx.app, await login(ctx.app, 'ann@example.com'));
+    const base = `/api/spaces/${(await ann.post('/api/spaces', { name: 'Payments', slug: 'payments' })).json().id}`;
+    const doc = (await ann.post(`${base}/nodes`, { parentId: null, kind: 'doc', name: 'Card', body: 'alpha refunds' })).json() as DocDto;
+    const cs = (await ann.post(`${base}/changesets`, { title: 'Docs' })).json();
+    await ann.patch(`${base}/changesets/${cs.id}/nodes/${doc.id}`, { baseVersionId: doc.versionId, body: 'omega' });
+
+    const main = await callTool('search_files', { slug: 'payments', query: 'refund' });
+    expect(main).toMatchObject({ isError: false, data: [{ path: 'card.md', kind: 'doc' }] });
+    expect(main.data[0].snippet).toContain('«refunds»');
+    expect((await callTool('search_files', { slug: 'payments', query: 'omega' })).data).toEqual([]);
+    expect((await callTool('search_files', { slug: 'payments', feature: 'Docs', query: 'omega' })).data).toHaveLength(1);
+    expect((await callTool('search_files', { slug: 'nope', query: 'x' })).isError).toBe(true);
+  });
+});
+
 describe('MCP change_feature description', () => {
   it('edits the description without touching the status', async () => {
     await createUser(ctx.db, { email: 'ann@example.com' });

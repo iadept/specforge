@@ -82,11 +82,6 @@ export function localRepo(dir: string): DocsRepo {
   return {
     branchHead,
 
-    async listBranches() {
-      await open();
-      return (await git(dir, ['for-each-ref', '--format=%(refname)', 'refs/heads/'])).split('\n').filter(Boolean).map((r) => r.slice('refs/heads/'.length));
-    },
-
     async listFiles(ref) {
       await open();
       return zsplit(await git(dir, ['ls-tree', '-r', '-z', '--name-only', ref]));
@@ -117,9 +112,8 @@ export function localRepo(dir: string): DocsRepo {
       const tmp = await mkdtemp(join(tmpdir(), 'specforge-index-'));
       try {
         const env = { GIT_INDEX_FILE: join(tmp, 'index') };
-        // A new branch starts at startFrom, or from an empty tree without it.
-        const base = head ?? input.startFrom ?? null;
-        await git(dir, base ? ['read-tree', base] : ['read-tree', '--empty'], { env });
+        // A new branch starts from an empty tree.
+        await git(dir, head ? ['read-tree', head] : ['read-tree', '--empty'], { env });
         const lines: string[] = [];
         const remove = (path: string) => lines.push(`0 ${ZERO}\t${path}`);
         for (const a of input.actions) {
@@ -133,7 +127,7 @@ export function localRepo(dir: string): DocsRepo {
         await git(dir, ['update-index', '-z', '--index-info'], { env, input: lines.map((l) => `${l}\0`).join('') });
         const tree = (await git(dir, ['write-tree'], { env })).trim();
         const sha = (
-          await git(dir, ['commit-tree', tree, ...(base ? ['-p', base] : []), '-F', '-'], {
+          await git(dir, ['commit-tree', tree, ...(head ? ['-p', head] : []), '-F', '-'], {
             input: input.message,
             env: { GIT_AUTHOR_NAME: input.authorName, GIT_AUTHOR_EMAIL: input.authorEmail, ...COMMITTER },
           })
@@ -160,21 +154,6 @@ export function localRepo(dir: string): DocsRepo {
       } finally {
         await rm(tmp, { recursive: true, force: true });
       }
-    },
-
-    async createBranch(branch, from) {
-      if (await branchHead(branch)) return;
-      await git(dir, ['update-ref', `refs/heads/${branch}`, from, ZERO]);
-    },
-
-    async deleteBranch(branch) {
-      const head = await branchHead(branch);
-      if (!head) return;
-      const worktrees = await checkedOutIn(dir, branch);
-      if (worktrees.length) throw conflict('branch_checked_out', `Branch ${branch} is checked out at ${worktrees.join(', ')} and can't be deleted`);
-      // With a check of the old value: don't delete a branch someone has already committed to.
-      const removed = await run(dir, ['update-ref', '-d', `refs/heads/${branch}`, head]);
-      if (removed.code !== 0) throw conflict('branch_moved', `Branch ${branch} changed while deleting it, try again`);
     },
   };
 }

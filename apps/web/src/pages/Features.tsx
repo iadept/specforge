@@ -2,7 +2,7 @@ import { type ChangesetDto, type ChangesetStatus } from '@specforge/shared';
 import { type FormEvent, type MouseEvent, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { Avatar, StatusPill } from '../components/Badges';
-import { BranchIcon, PlusIcon, SyncIcon } from '../components/Icons';
+import { PlusIcon, SyncIcon } from '../components/Icons';
 import { formatRelative } from '../format';
 import { SyncResult, useProjectSync } from './ProjectEdit';
 import { uiBase, useCreateFeature, useFeatures, useSpace } from '../space';
@@ -15,6 +15,8 @@ const TABS: { tab: Tab; label: string; statuses: readonly ChangesetStatus[] }[] 
   { tab: 'active', label: 'In progress', statuses: ['in_progress'] },
   { tab: 'completed', label: 'Done', statuses: ['done'] },
 ];
+
+const PAGE_SIZE = 20;
 
 const EMPTY: Record<Tab, string> = {
   draft: 'No drafts. Create a feature to start a draft on top of main.',
@@ -30,10 +32,9 @@ export function FeaturesPage() {
   const [picked, setPicked] = useState<Tab | null>(null);
   const [creating, setCreating] = useState(false);
   const { sync, syncing, result, error, gitState } = useProjectSync(space.data?.slug);
-  // A project without git integration has no git status column.
-  const noGit = space.data?.gitProvider === 'none';
 
   const [query, setQuery] = useState('');
+  const [page, setPage] = useState(0);
 
   // Name search applies to all tabs, and their counters take it into account too.
   const needle = query.trim().toLowerCase();
@@ -41,7 +42,11 @@ export function FeaturesPage() {
   const inTab = (t: Tab) => all.filter((f) => TABS.find((x) => x.tab === t)!.statuses.includes(f.status));
   // Until a tab is picked by hand, the first one with features is open.
   const tab = picked ?? TABS.find((x) => (features.data ?? []).some((f) => x.statuses.includes(f.status)))?.tab ?? 'draft';
-  const shown = inTab(tab);
+  const filtered = inTab(tab);
+  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  // Clamp: the list can shrink under the current page (search, sync, status change).
+  const current = Math.min(page, pages - 1);
+  const shown = filtered.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE);
 
   return (
     <section className="features">
@@ -54,7 +59,10 @@ export function FeaturesPage() {
         <input
           type="search"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setPage(0);
+          }}
           placeholder="Search features…"
           aria-label="Search features"
         />
@@ -79,7 +87,10 @@ export function FeaturesPage() {
       <section className="project-features">
       <nav className="nav-tabs" aria-label="Feature status">
         {TABS.map(({ tab: t, label }) => (
-          <button key={t} className={`nav-tab ${tab === t ? 'active' : ''}`} aria-pressed={tab === t} onClick={() => setPicked(t)}>
+          <button key={t} className={`nav-tab ${tab === t ? 'active' : ''}`} aria-pressed={tab === t} onClick={() => {
+              setPicked(t);
+              setPage(0);
+            }}>
             {label}
             {features.data && <span className="count">{inTab(t).length}</span>}
           </button>
@@ -97,18 +108,30 @@ export function FeaturesPage() {
               <tr>
                 <th className="col-feature">Name</th>
                 <th className="col-status">Status</th>
-                {!noGit && <th className="col-branch">Git status</th>}
                 <th className="col-author">Author</th>
                 <th className="col-updated">Updated</th>
               </tr>
             </thead>
             <tbody>
               {shown.map((f) => (
-                <FeatureRow key={f.id} spaceId={spaceId} feature={f} noGit={noGit} />
+                <FeatureRow key={f.id} spaceId={spaceId} feature={f} />
               ))}
             </tbody>
           </table>
         </div>
+      )}
+      {pages > 1 && (
+        <nav className="pager" aria-label="Pages">
+          <button className="secondary" onClick={() => setPage(current - 1)} disabled={current === 0}>
+            Previous
+          </button>
+          <span className="muted">
+            {current * PAGE_SIZE + 1}–{current * PAGE_SIZE + shown.length} of {filtered.length}
+          </span>
+          <button className="secondary" onClick={() => setPage(current + 1)} disabled={current >= pages - 1}>
+            Next
+          </button>
+        </nav>
       )}
       </section>
 
@@ -118,7 +141,7 @@ export function FeaturesPage() {
 }
 
 // The whole row opens the feature. The name stays a link: for the keyboard and opening in a new tab.
-function FeatureRow({ spaceId, feature: f, noGit }: { spaceId: string; feature: ChangesetDto; noGit: boolean }) {
+function FeatureRow({ spaceId, feature: f }: { spaceId: string; feature: ChangesetDto }) {
   const navigate = useNavigate();
   const to = uiBase({ spaceId, featureId: f.id });
   const open = (e: MouseEvent<HTMLTableRowElement>) => {
@@ -137,18 +160,6 @@ function FeatureRow({ spaceId, feature: f, noGit }: { spaceId: string; feature: 
       <td>
         <StatusPill status={f.status} />
       </td>
-      {!noGit && (
-        <td>
-          {f.gitBranch ? (
-            <span className="cell-with-icon">
-              <BranchIcon />
-              <code>{f.gitBranch}</code>
-            </span>
-          ) : (
-            <span className="muted">Not pushed to git</span>
-          )}
-        </td>
-      )}
       <td>
         {f.authorName ? (
           <span className="cell-with-icon">

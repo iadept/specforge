@@ -1,4 +1,4 @@
-import { CLOSED_CHANGESET_STATUSES, type MergeConflictDto, merge3, nodeFile, type TreeNodeDto } from '@specforge/shared';
+import { CLOSED_CHANGESET_STATUSES, type ConflictResolution, type MergeConflictDto, merge3, nodeFile, type TreeNodeDto } from '@specforge/shared';
 import { eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/index.js';
 import { blob, changeset, changesetChange, nodeCurrent, nodeVersion, space } from '../db/schema.js';
@@ -24,6 +24,8 @@ export class MergeConflicts extends Error {
 const tmpPath = (id: string) => `:merge/${id}`;
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+// By node id.
+type Resolutions = Record<string, ConflictResolution>;
 
 async function loadValues(tx: Tx, rows: TreeNodeDto[]) {
   const ids = rows.map((r) => r.versionId);
@@ -45,7 +47,8 @@ const sameValues = (a: Values, b: Values) => a.body === b.body && FIELDS.every((
 
 // Node changed in both main and the feature relative to the common base: each field is taken from the side that changed it,
 // text is merged line by line. If both sides changed the same thing differently, it's a conflict.
-function mergeValues(vb: Values, vm: Values, vf: Values): { ok: true; values: Values } | { ok: false; reason: string } {
+// On conflict, partial holds the fields that did merge (clashing ones come from main), for custom text resolutions.
+function mergeValues(vb: Values, vm: Values, vf: Values): { ok: true; values: Values } | { ok: false; reason: string; partial: Values } {
   const merged = { ...vm };
   const clashes: string[] = [];
   for (const key of FIELDS) {
@@ -56,9 +59,31 @@ function mergeValues(vb: Values, vm: Values, vf: Values): { ok: true; values: Va
   }
   const body = merge3(vb.body, vm.body, vf.body);
   if (!body.ok) clashes.push(`text (${body.conflicts} ${body.conflicts === 1 ? 'place' : 'places'})`);
-  if (clashes.length) return { ok: false, reason: `Changed in both main and the feature: ${clashes.join(', ')}` };
-  return { ok: true, values: { ...merged, body: body.ok ? body.text : vm.body } };
+  const values = { ...merged, body: body.ok ? body.text : vm.body };
+  if (clashes.length) return { ok: false, reason: `Changed in both main and the feature: ${clashes.join(', ')}`, partial: values };
+  return { ok: true, values };
 }
+
+// A conflict of one document, resolvable by the user (by node id).
+function nodeConflict(file: string, reason: string, nodeId: string, texts?: { main: string; feature: string }): MergeConflictDto {
+  return { file, reason, nodeId, mainText: texts?.main ?? null, featureText: texts?.feature ?? null };
+}
+
+// Both sides changed the node: the user's resolution gives the values to take, or null if there is none yet.
+// Keeping main means the feature edit is dropped, so the result equals main's values.
+function resolveValues(
+  resolution: ConflictResolution | undefined,
+  merged: { partial: Values },
+  vm: Values,
+  vf: Values,
+): Values | null {
+  if (!resolution) return null;
+  if ('text' in resolution) return { ...merged.partial, body: resolution.text };
+  return resolution.use === 'main' ? vm : vf;
+}
+
+// A tree conflict isn't tied to one document: it has no resolution, the user fixes the tree itself.
+const treeConflict = (file: string, reason: string): MergeConflictDto => ({ file, reason, nodeId: null, mainText: null, featureText: null });
 
 // The tree must stay a tree: parent is an existing folder, paths don't repeat.
 function treeConflicts(rows: Iterable<Omit<TreeNodeDto, 'path'>>, fileOf: (id: string) => string): MergeConflictDto[] {
@@ -66,18 +91,18 @@ function treeConflicts(rows: Iterable<Omit<TreeNodeDto, 'path'>>, fileOf: (id: s
   const conflicts: MergeConflictDto[] = [];
   for (const r of byId.values()) {
     const parent = r.parentId ? byId.get(r.parentId) : null;
-    if (r.parentId && parent?.kind !== 'folder') conflicts.push({ file: fileOf(r.id), reason: 'Its folder no longer exists in main' });
+    if (r.parentId && parent?.kind !== 'folder') conflicts.push(treeConflict(fileOf(r.id), 'Its folder no longer exists in main'));
   }
   const taken = new Map<string, string>();
   for (const r of withPaths(byId.values())) {
     const other = taken.get(r.path);
-    if (other) conflicts.push({ file: nodeFile(r), reason: `Same path as ${fileOf(other)}` });
+    if (other) conflicts.push(treeConflict(nodeFile(r), `Same path as ${fileOf(other)}`));
     taken.set(r.path, r.id);
   }
   return conflicts;
 }
 
-export async function mergeChangeset(db: Db, spaceId: string, changesetId: string, userId: string) {
+export async function mergeChangeset(db: Db, spaceId: string, changesetId: string, userId: string, resolutions: Resolutions = {}) {
   return db.transaction(async (tx) => {
     // Merges and syncs of one project run one at a time; main edits in the UI wait.
     await tx.select({ id: space.id }).from(space).where(eq(space.id, spaceId)).for('update');
@@ -115,10 +140,19 @@ export async function mergeChangeset(db: Db, spaceId: string, changesetId: strin
       const b = inBase.get(c.nodeId);
       const f = inFeature.get(c.nodeId);
       const m = work.get(c.nodeId);
+      const resolution = resolutions[c.nodeId];
       if (c.op === 'delete') {
         if (!m) continue;
         if (!b || m.versionId !== b.versionId) {
-          conflicts.push({ file: fileOf(c.nodeId), reason: 'Deleted in the feature but changed in main' });
+          if (resolution && 'use' in resolution) {
+            // Keep main: the node stays; keep the feature: it is deleted.
+            if (resolution.use === 'feature') {
+              await tx.delete(nodeCurrent).where(eq(nodeCurrent.nodeId, c.nodeId));
+              work.delete(c.nodeId);
+            }
+            continue;
+          }
+          conflicts.push(nodeConflict(fileOf(c.nodeId), 'Deleted in the feature but changed in main', c.nodeId));
           continue;
         }
         await tx.delete(nodeCurrent).where(eq(nodeCurrent.nodeId, c.nodeId));
@@ -128,16 +162,27 @@ export async function mergeChangeset(db: Db, spaceId: string, changesetId: strin
       if (!f) continue;
       if (!b || !m || m.versionId === b.versionId) {
         if (b && !m) {
-          conflicts.push({ file: fileOf(c.nodeId), reason: 'Changed in the feature but deleted in main' });
+          // Keep main: the node stays deleted; keep the feature: it is restored with the feature edit.
+          if (resolution && 'use' in resolution) {
+            if (resolution.use === 'feature') await apply(f, values(f));
+            continue;
+          }
+          conflicts.push(nodeConflict(fileOf(c.nodeId), 'Changed in the feature but deleted in main', c.nodeId));
           continue;
         }
         await apply(f, values(f));
         continue;
       }
 
-      const merged = mergeValues(values(b), values(m), values(f));
+      const [vm, vf] = [values(m), values(f)];
+      const merged = mergeValues(values(b), vm, vf);
       if (!merged.ok) {
-        conflicts.push({ file: fileOf(c.nodeId), reason: merged.reason });
+        const resolved = resolveValues(resolution, merged, vm, vf);
+        if (!resolved) {
+          conflicts.push(nodeConflict(fileOf(c.nodeId), merged.reason, c.nodeId, { main: vm.body, feature: vf.body }));
+          continue;
+        }
+        await apply(f, resolved);
         continue;
       }
       await apply(f, merged.values);
@@ -160,7 +205,7 @@ export async function mergeChangeset(db: Db, spaceId: string, changesetId: strin
 // Updating a feature from main: the feature base becomes current main, its edits are carried over on top.
 // If a node also changed in main after the feature started, the edit is merged three-way; one already in main disappears.
 // On conflict the feature is unchanged.
-export async function rebaseChangeset(db: Db, spaceId: string, changesetId: string, userId: string) {
+export async function rebaseChangeset(db: Db, spaceId: string, changesetId: string, userId: string, resolutions: Resolutions = {}) {
   return db.transaction(async (tx) => {
     await tx.select({ id: space.id }).from(space).where(eq(space.id, spaceId)).for('update');
     await tx.select({ id: nodeCurrent.nodeId }).from(nodeCurrent).where(eq(nodeCurrent.spaceId, spaceId)).for('update');
@@ -187,6 +232,7 @@ export async function rebaseChangeset(db: Db, spaceId: string, changesetId: stri
       const b = inBase.get(c.nodeId);
       const f = inFeature.get(c.nodeId);
       const m = inMain.get(c.nodeId);
+      const resolution = resolutions[c.nodeId];
       if (c.op === 'create') {
         next.push({ changesetId: cs.id, nodeId: c.nodeId, op: c.op, baseVersionId: null, newVersionId: c.newVersionId });
         if (f) rows.set(f.id, f);
@@ -195,7 +241,15 @@ export async function rebaseChangeset(db: Db, spaceId: string, changesetId: stri
       if (c.op === 'delete') {
         if (!m) continue;
         if (!b || m.versionId !== b.versionId) {
-          conflicts.push({ file: fileOf(c.nodeId), reason: 'Deleted in the feature but changed in main' });
+          // Keep main: the feature no longer deletes the node; keep the feature: it stays deleted on top of the new main.
+          if (resolution && 'use' in resolution) {
+            if (resolution.use === 'feature') {
+              next.push({ changesetId: cs.id, nodeId: c.nodeId, op: c.op, baseVersionId: m.versionId, newVersionId: null });
+              rows.delete(c.nodeId);
+            }
+            continue;
+          }
+          conflicts.push(nodeConflict(fileOf(c.nodeId), 'Deleted in the feature but changed in main', c.nodeId));
           continue;
         }
         next.push({ changesetId: cs.id, nodeId: c.nodeId, op: c.op, baseVersionId: m.versionId, newVersionId: null });
@@ -204,7 +258,15 @@ export async function rebaseChangeset(db: Db, spaceId: string, changesetId: stri
       }
       if (!f) continue;
       if (!m || !b) {
-        conflicts.push({ file: fileOf(c.nodeId), reason: 'Changed in the feature but deleted in main' });
+        if (!m && resolution && 'use' in resolution) {
+          // Keep main: it stays deleted; keep the feature: the node comes back as created by the feature.
+          if (resolution.use === 'feature') {
+            next.push({ changesetId: cs.id, nodeId: c.nodeId, op: 'create', baseVersionId: null, newVersionId: c.newVersionId });
+            rows.set(f.id, f);
+          }
+          continue;
+        }
+        conflicts.push(nodeConflict(fileOf(c.nodeId), 'Changed in the feature but deleted in main', c.nodeId));
         continue;
       }
       if (m.versionId === b.versionId) {
@@ -212,14 +274,20 @@ export async function rebaseChangeset(db: Db, spaceId: string, changesetId: stri
         rows.set(f.id, f);
         continue;
       }
-      const merged = mergeValues(values(b), values(m), values(f));
-      if (!merged.ok) {
-        conflicts.push({ file: fileOf(c.nodeId), reason: merged.reason });
-        continue;
+      const [vm, vf] = [values(m), values(f)];
+      const merged = mergeValues(values(b), vm, vf);
+      let v: Values;
+      if (merged.ok) v = merged.values;
+      else {
+        const resolved = resolveValues(resolution, merged, vm, vf);
+        if (!resolved) {
+          conflicts.push(nodeConflict(fileOf(c.nodeId), merged.reason, c.nodeId, { main: vm.body, feature: vf.body }));
+          continue;
+        }
+        v = resolved;
       }
       // The feature edit is already in main: nothing to carry over.
-      if (sameValues(merged.values, values(m))) continue;
-      const v = merged.values;
+      if (sameValues(v, vm)) continue;
       const [version] = await tx
         .insert(nodeVersion)
         .values({ nodeId: c.nodeId, parentId: v.parentId, slug: v.slug, blobSha: await putBlob(tx, v.body), meta: v.meta, authorId: userId, changesetId: cs.id })

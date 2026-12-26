@@ -1,7 +1,7 @@
 import {
   type ChangesetDetailDto,
   type ChangesetDto,
-  type FeatureSyncResultDto,
+  type MergeBody,
   type MergeConflictDto,
   type MergeResultDto,
   type UpdateChangesetBody,
@@ -33,7 +33,7 @@ export function FeaturePage() {
   const space = useSpace(ref.spaceId);
   // Whether the project has an accessible repository: then Done pushes main to git right away.
   const { canSync } = useProjectSync(ref.spaceId);
-  // A project without git integration: no branches, Sync or git status.
+  // A project without git integration: Done only merges into main.
   const noGit = space.data?.gitProvider === 'none';
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -53,7 +53,8 @@ export function FeaturePage() {
   });
 
   const merge = useMutation({
-    mutationFn: () => api.post<MergeResultDto>(`/spaces/${ref.spaceId}/changesets/${ref.featureId}/merge`),
+    mutationFn: (resolutions?: MergeBody['resolutions']) =>
+      api.post<MergeResultDto>(`/spaces/${ref.spaceId}/changesets/${ref.featureId}/merge`, { resolutions }),
     onMutate: (): void => rebase.reset(),
     onSuccess: () => {
       // A merge changes both the feature and the main tree.
@@ -63,7 +64,8 @@ export function FeaturePage() {
     },
   });
   const rebase = useMutation({
-    mutationFn: () => api.post<ChangesetDto>(`/spaces/${ref.spaceId}/changesets/${ref.featureId}/rebase`),
+    mutationFn: (resolutions?: MergeBody['resolutions']) =>
+      api.post<ChangesetDto>(`/spaces/${ref.spaceId}/changesets/${ref.featureId}/rebase`, { resolutions }),
     onMutate: (): void => merge.reset(),
     onSuccess: () => {
       // The feature base, its tree, changes and diff all change.
@@ -75,26 +77,6 @@ export function FeaturePage() {
     error instanceof RequestError && error.code === 'merge_conflict' ? (error.body as { conflicts: MergeConflictDto[] }).conflicts : null;
   const mergeConflicts = conflictsOf(merge.error);
   const rebaseConflicts = conflictsOf(rebase.error);
-
-  // Push the draft to the feature branch in the project's git.
-  const sync = useMutation({
-    mutationFn: () => api.post<FeatureSyncResultDto>(`/spaces/${ref.spaceId}/changesets/${ref.featureId}/sync`),
-    onMutate: (): void => deleteBranch.reset(),
-    onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: featuresKey(ref.spaceId) });
-      // Files from the branch change the tree, documents and the feature diff.
-      if (result.pulled > 0) queryClient.invalidateQueries({ queryKey: ['space', ref.spaceId, ref.featureId] });
-    },
-  });
-
-  // The feature branch in git is no longer needed; the draft stays.
-  const deleteBranch = useMutation({
-    mutationFn: () => api.delete(`/spaces/${ref.spaceId}/changesets/${ref.featureId}/branch`),
-    onSuccess: () => {
-      sync.reset();
-      queryClient.invalidateQueries({ queryKey: featuresKey(ref.spaceId) });
-    },
-  });
 
   const remove = useMutation({
     mutationFn: () => api.delete(`/spaces/${ref.spaceId}/changesets/${ref.featureId}`),
@@ -114,15 +96,9 @@ export function FeaturePage() {
   const canRebase = isOpenFeature(f);
   const defaultBranch = space.data?.defaultBranch ?? 'main';
   const confirmMerge = () => {
-    const branch = f.gitBranch && space.data?.deleteBranchOnDone ? ` and the branch ${f.gitBranch} deleted` : '';
-    const git = noGit ? '' : canSync ? `Main will be pushed to ${defaultBranch} in git${branch}.` : 'Sync the project to push them to git.';
+    const git = noGit ? '' : canSync ? `Main will be pushed to ${defaultBranch} in git.` : 'Sync the project to push them to git.';
     if (window.confirm(`Merge “${f.title}” into main? Its ${f.changeCount} change(s) will be applied to main. ${git}`)) {
-      merge.mutate();
-    }
-  };
-  const confirmDeleteBranch = () => {
-    if (window.confirm(`Delete the branch ${f.gitBranch} in git? The feature and its changes stay; Sync creates the branch again.`)) {
-      deleteBranch.mutate();
+      merge.mutate(undefined);
     }
   };
   const owners = users.data ?? [];
@@ -130,18 +106,12 @@ export function FeaturePage() {
     const title = window.prompt('Rename feature', f.title)?.trim();
     if (title && title !== f.title) update.mutate({ title });
   };
-  const confirmSync = () => {
-    // Branch commits go into the draft first; a document changed on both sides is taken from git.
-    if (f.branchAhead && !window.confirm(`The branch ${f.gitBranch} has commits that are not in this feature. Sync will pull them in first; if a document changed in both places, the git version is used. Continue?`)) return;
-    sync.mutate();
-  };
   const confirmDelete = () => {
     const lost =
       f.status === 'done'
         ? 'The changes already merged stay in main.'
         : `Its ${f.changeCount} change(s) will be lost. Main isn’t affected.`;
-    const git = f.gitBranch && space.data?.deleteBranchOnDelete ? ` The branch ${f.gitBranch} in git is deleted too.` : '';
-    if (window.confirm(`Delete “${f.title}”? ${lost}${git}`)) remove.mutate();
+    if (window.confirm(`Delete “${f.title}”? ${lost}`)) remove.mutate();
   };
 
   return (
@@ -164,13 +134,6 @@ export function FeaturePage() {
             {merge.isPending ? 'Merging…' : 'Done'}
           </button>
         )}
-        {canMerge && !noGit && (f.gitState !== 'synced' || f.syncing) && (
-          <button className="secondary" onClick={confirmSync} disabled={sync.isPending || f.syncing}>
-            <SyncIcon />
-            {sync.isPending || f.syncing ? 'Syncing…' : 'Sync'}
-            <span className="muted">{f.gitState === 'changed' ? 'has changes' : 'not in git'}</span>
-          </button>
-        )}
         {canEditDetails && (
           <button className="secondary" onClick={rename} disabled={update.isPending}>
             Rename
@@ -181,17 +144,6 @@ export function FeaturePage() {
         </button>
       </header>
       {remove.error && <p className="error">{remove.error.message}</p>}
-      {sync.error && <p className="error">{sync.error.message}</p>}
-      {sync.data && !deleteBranch.isSuccess && (
-        <p className="muted">
-          {sync.data.pulled > 0 && `Pulled ${sync.data.pulled} file(s) from git. `}
-          {sync.data.pushed
-            ? `Pushed ${sync.data.pushed} file(s) to `
-            : 'Nothing to push: '}
-          <code>{sync.data.branch}</code>
-          {sync.data.pushed ? '.' : ' already matches the draft.'}
-        </p>
-      )}
       {isOpenFeature(f) && f.mainChanges > 0 && (
         <div className="notice">
           <AlertIcon />
@@ -202,7 +154,7 @@ export function FeaturePage() {
             since this feature started. Update the feature to work on top of them.
           </p>
           {canRebase && (
-            <button className="secondary" onClick={() => rebase.mutate()} disabled={rebase.isPending}>
+            <button className="secondary" onClick={() => rebase.mutate(undefined)} disabled={rebase.isPending}>
               <SyncIcon />
               {rebase.isPending ? 'Updating…' : 'Update from main'}
             </button>
@@ -214,17 +166,15 @@ export function FeaturePage() {
       {merge.error && !mergeConflicts && <p className="error">{merge.error.message}</p>}
       {rebase.error && !rebaseConflicts && <p className="error">{rebase.error.message}</p>}
       {(mergeConflicts ?? rebaseConflicts) && (
-        <div className="card merge-conflicts">
-          <h2>{mergeConflicts ? 'Can’t merge' : 'Can’t update from main'}: conflicts with main</h2>
-          <p className="muted">Nothing was changed. Resolve these in the feature or in main, then try again.</p>
-          <ul>
-            {(mergeConflicts ?? rebaseConflicts)!.map((c) => (
-              <li key={c.file}>
-                <code>{c.file}</code> — {c.reason}
-              </li>
-            ))}
-          </ul>
-        </div>
+        <ConflictResolver
+          // A new set of conflicts starts with fresh choices.
+          key={(mergeConflicts ?? rebaseConflicts)!.map((c) => c.file).join('\n')}
+          title={`${mergeConflicts ? 'Can’t merge' : 'Can’t update from main'}: conflicts with main`}
+          action={mergeConflicts ? 'Resolve and merge' : 'Resolve and update'}
+          conflicts={(mergeConflicts ?? rebaseConflicts)!}
+          pending={merge.isPending || rebase.isPending}
+          onResolve={(resolutions) => (mergeConflicts ? merge : rebase).mutate(resolutions)}
+        />
       )}
 
       <nav className="nav-tabs" aria-label="Feature">
@@ -279,29 +229,9 @@ export function FeaturePage() {
               <th>Updated</th>
               <td>{formatDate(f.updatedAt)}</td>
             </tr>
-            {!noGit && (
-            <tr>
-              <th>Git status</th>
-              <td>
-                {f.gitBranch ? (
-                  <span className="cell-with-actions">
-                    <code>{f.gitBranch}</code>
-                    <button className="danger-ghost small" onClick={confirmDeleteBranch} disabled={deleteBranch.isPending}>
-                      {deleteBranch.isPending ? 'Deleting branch…' : 'Delete branch'}
-                    </button>
-                  </span>
-                ) : (
-                  <span className="muted">
-                    {deleteBranch.isSuccess ? 'Branch deleted in git. ' : 'Not pushed to git yet. '}Use Sync to create a branch.
-                  </span>
-                )}
-              </td>
-            </tr>
-            )}
           </tbody>
         </table>
         {update.error && <p className="error">{update.error.message}</p>}
-        {deleteBranch.error && <p className="error">{deleteBranch.error.message}</p>}
       </div>
       ) : (
       <FeatureDescription
@@ -405,7 +335,84 @@ function FeatureDescription({
   );
 }
 
-// Done result: merge into main and, if the feature had a branch, the git step.
+type Choice = 'main' | 'feature' | 'text';
+
+// Conflicts with main: for each document choose a side or write the text by hand. Nothing changes until all resolvable ones are chosen.
+function ConflictResolver({
+  title,
+  action,
+  conflicts,
+  pending,
+  onResolve,
+}: {
+  title: string;
+  action: string;
+  conflicts: MergeConflictDto[];
+  pending: boolean;
+  onResolve: (resolutions: NonNullable<MergeBody['resolutions']>) => void;
+}) {
+  const [choices, setChoices] = useState<Record<string, Choice>>({});
+  const [texts, setTexts] = useState<Record<string, string>>({});
+  const resolvable = conflicts.filter((c) => c.nodeId);
+  const stuck = conflicts.length - resolvable.length;
+  const ready = resolvable.length > 0 && resolvable.every((c) => choices[c.nodeId!]);
+
+  const submit = () => {
+    const resolutions: NonNullable<MergeBody['resolutions']> = {};
+    for (const c of resolvable) {
+      const choice = choices[c.nodeId!]!;
+      resolutions[c.nodeId!] = choice === 'text' ? { text: texts[c.nodeId!] ?? c.featureText ?? '' } : { use: choice };
+    }
+    onResolve(resolutions);
+  };
+
+  return (
+    <div className="card merge-conflicts">
+      <h2>{title}</h2>
+      <p className="muted">Nothing was changed yet. Choose which version to keep for each document{stuck > 0 ? '; the rest need a fix in the tree first' : ''}.</p>
+      <ul>
+        {conflicts.map((c) => {
+          const id = c.nodeId;
+          const choice = id ? choices[id] : undefined;
+          return (
+            <li key={`${c.file}:${c.reason}`}>
+              <code>{c.file}</code> — {c.reason}
+              {id && (
+                <div className="conflict-choice">
+                  {(['main', 'feature', ...(c.mainText !== null ? ['text'] : [])] as Choice[]).map((o) => (
+                    <label key={o}>
+                      <input
+                        type="radio"
+                        name={`conflict-${id}`}
+                        checked={choice === o}
+                        onChange={() => setChoices((prev) => ({ ...prev, [id]: o }))}
+                      />{' '}
+                      {o === 'main' ? 'Keep main' : o === 'feature' ? 'Keep the feature' : 'Edit text'}
+                    </label>
+                  ))}
+                  {choice === 'text' && (
+                    <textarea
+                      rows={8}
+                      value={texts[id] ?? c.featureText ?? ''}
+                      onChange={(e) => setTexts((prev) => ({ ...prev, [id]: e.target.value }))}
+                    />
+                  )}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {resolvable.length > 0 && (
+        <button onClick={submit} disabled={!ready || pending}>
+          {pending ? 'Working…' : action}
+        </button>
+      )}
+    </div>
+  );
+}
+
+// Done result: merge into main and the git step (main pushed to the project branch).
 function MergeResult({ result, defaultBranch, noGit }: { result: MergeResultDto; defaultBranch: string; noGit: boolean }) {
   const { git } = result;
   if (noGit) return <p className="muted">Merged into main.</p>;
@@ -416,12 +423,6 @@ function MergeResult({ result, defaultBranch, noGit }: { result: MergeResultDto;
     <p className="muted">
       Merged into main, {pushed > 0 ? `pushed ${pushed} file(s) to ` : 'already in sync with '}
       <code>{defaultBranch}</code>
-      {git.deletedBranch && (
-        <>
-          {' '}
-          and deleted <code>{git.deletedBranch}</code>
-        </>
-      )}
       .
     </p>
   );

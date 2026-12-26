@@ -8,7 +8,6 @@ import { SESSION_COOKIE } from '../src/auth/sessions.js';
 import { type Config, loadEnvFile } from '../src/config.js';
 import { createDb, type Db } from '../src/db/index.js';
 import { user } from '../src/db/schema.js';
-import { allBackgroundSyncsDone } from '../src/docs/feature-sync.js';
 import { allProjectSyncsDone } from '../src/sync/background.js';
 
 loadEnvFile();
@@ -38,8 +37,7 @@ export function setupApp(overrides: () => Partial<Config> = () => ({})) {
   });
 
   beforeEach(async () => {
-    // Auto sync of the previous test may still be writing: let it finish before the tables are cleared.
-    await allBackgroundSyncsDone();
+    // A project sync of the previous test may still be writing: let it finish before the tables are cleared.
     await allProjectSyncsDone();
     const rows = await ctx.db.execute<{ tablename: string }>(
       sql`SELECT tablename FROM pg_tables WHERE schemaname = 'public'`,
@@ -49,7 +47,6 @@ export function setupApp(overrides: () => Partial<Config> = () => ({})) {
   });
 
   afterAll(async () => {
-    await allBackgroundSyncsDone();
     await allProjectSyncsDone();
     await ctx.app.close();
     await close();

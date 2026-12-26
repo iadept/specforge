@@ -5,11 +5,12 @@ import {
   type DocDto,
   nodeFile,
   resolveDocLink,
+  type SearchHitDto,
   type SpaceDto,
   type TemplateDto,
   type TreeNodeDto,
 } from '@specforge/shared';
-import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router';
 import { api } from './api';
 
@@ -59,14 +60,13 @@ export function useDoc(ref: DocRef, nodeId: string) {
   return useQuery({ queryKey: docKey(ref, nodeId), queryFn: () => api.get<DocDto>(`${apiBase(ref)}/nodes/${nodeId}`) });
 }
 
-// While a feature's edits (or the project) are pushed to git in the background, the state is polled until the push ends.
+// While the project is synced with git in the background, the state is polled until the sync ends.
 export const SYNC_POLL_MS = 1000;
 
 export function useFeatures(spaceId: string) {
   return useQuery({
     queryKey: featuresKey(spaceId),
     queryFn: () => api.get<ChangesetDto[]>(`/spaces/${spaceId}/changesets`),
-    refetchInterval: (query) => (query.state.data?.some((f) => f.syncing) ? SYNC_POLL_MS : false),
   });
 }
 
@@ -75,7 +75,6 @@ export function useFeature(spaceId: string, featureId: string | undefined) {
     queryKey: featureKey(spaceId, featureId ?? ''),
     queryFn: () => api.get<ChangesetDetailDto>(`/spaces/${spaceId}/changesets/${featureId}`),
     enabled: Boolean(featureId),
-    refetchInterval: (query) => (query.state.data?.syncing ? SYNC_POLL_MS : false),
   });
 }
 
@@ -107,6 +106,16 @@ export const filePath = nodeFile;
 
 export function useTree(ref: DocRef) {
   return useQuery({ queryKey: treeKey(ref), queryFn: () => api.get<TreeNodeDto[]>(`${apiBase(ref)}/tree`) });
+}
+
+// Full-text search over document names and text; the caller debounces the query.
+export function useSearch(ref: DocRef, query: string) {
+  return useQuery({
+    queryKey: [...refKey(ref), 'search', query],
+    queryFn: () => api.get<SearchHitDto[]>(`${apiBase(ref)}/search?q=${encodeURIComponent(query)}`),
+    enabled: query.length > 0,
+    placeholderData: keepPreviousData,
+  });
 }
 
 // Link from document fromFile → page address in Specforge.
